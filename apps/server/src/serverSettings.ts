@@ -1520,6 +1520,16 @@ const make = Effect.gen(function* () {
             cause: parseFailure.value,
           });
         }
+        const change = patch.threadPriorityChange;
+        if (change !== undefined) {
+          const existing = current.sidebarCollections?.priorities?.[change.key] ?? null;
+          if (existing !== change.expected && existing !== change.priority) {
+            return yield* new ServerSettingsError({
+              settingsPath,
+              operation: "thread-priority-conflict",
+            });
+          }
+        }
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSecrets(

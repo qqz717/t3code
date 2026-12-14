@@ -37,9 +37,11 @@ import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
+  type ThreadPriority,
 } from "@t3tools/contracts";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { SidebarPriorityBadge } from "./SidebarPriorityView";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
@@ -676,6 +678,7 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
+  priority?: ThreadPriority | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1297,6 +1300,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      {props.priority === undefined ? null : (
+        <span className="me-1.5 inline-flex align-middle">
+          <SidebarPriorityBadge priority={props.priority} />
+        </span>
+      )}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>

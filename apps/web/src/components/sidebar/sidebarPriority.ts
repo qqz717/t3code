@@ -1,0 +1,85 @@
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ContextMenuItem, EnvironmentId, ThreadId, ThreadPriority } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+export const PRIORITY_ORDER = [
+  "important_urgent",
+  "important_not_urgent",
+  "not_important_urgent",
+  "unset",
+  "not_important_not_urgent",
+] as const;
+export type PriorityBucket = (typeof PRIORITY_ORDER)[number];
+export type ThreadPriorities = Readonly<Record<string, ThreadPriority>>;
+
+export const PRIORITY_LABELS = {
+  important_urgent: msg("Important and urgent"),
+  important_not_urgent: msg("Important, not urgent"),
+  not_important_urgent: msg("Urgent, not important"),
+  not_important_not_urgent: msg("Neither important nor urgent"),
+  unset: msg("Other (unset)"),
+} satisfies Record<PriorityBucket, string>;
+
+export const PRIORITY_DOT_CLASSES = {
+  important_urgent: "bg-rose-500",
+  important_not_urgent: "bg-amber-500",
+  not_important_urgent: "bg-sky-500",
+  not_important_not_urgent: "bg-muted-foreground",
+} satisfies Record<ThreadPriority, string>;
+
+const PRIORITY_ACTION_PREFIX = "thread-priority:";
+const CLEAR_PRIORITY = `${PRIORITY_ACTION_PREFIX}clear`;
+export type ThreadPriorityMenuId =
+  | "thread-priority"
+  | `${typeof PRIORITY_ACTION_PREFIX}${ThreadPriority | "clear"}`;
+
+export function isThreadPriorityMenuId(id: string): id is ThreadPriorityMenuId {
+  return id === "thread-priority" || id.startsWith(PRIORITY_ACTION_PREFIX);
+}
+
+export function threadPriorityMenu(
+  current: ThreadPriority | undefined,
+  canWrite: boolean,
+  resolve: (label: string) => string,
+): ContextMenuItem<ThreadPriorityMenuId> {
+  return {
+    id: "thread-priority",
+    label: resolve(msg("Priority")),
+    disabled: !canWrite,
+    children: [
+      ...PRIORITY_ORDER.filter((bucket) => bucket !== "unset").map((priority) => ({
+        id: `${PRIORITY_ACTION_PREFIX}${priority}` as const,
+        label: resolve(PRIORITY_LABELS[priority]),
+        checked: current === priority,
+      })),
+      {
+        id: CLEAR_PRIORITY,
+        label: resolve(msg("Clear priority")),
+        disabled: current === undefined,
+        separatorBefore: true,
+      },
+    ],
+  };
+}
+
+export function threadPriorityAction(id: string): ThreadPriority | null | undefined {
+  if (id === CLEAR_PRIORITY) return null;
+  return PRIORITY_ORDER.find(
+    (priority): priority is ThreadPriority =>
+      priority !== "unset" && id === `${PRIORITY_ACTION_PREFIX}${priority}`,
+  );
+}
+
+export function groupThreadsByPriority<T extends { id: ThreadId; environmentId: EnvironmentId }>(
+  threads: readonly T[],
+  priorities: ThreadPriorities,
+  selected: ReadonlySet<PriorityBucket>,
+) {
+  const groups = new Map<PriorityBucket, T[]>(PRIORITY_ORDER.map((priority) => [priority, []]));
+  for (const thread of threads) {
+    const priority = priorities[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))];
+    const bucket = priority ?? "unset";
+    if (selected.size === 0 || selected.has(bucket)) groups.get(bucket)!.push(thread);
+  }
+  return [...groups].filter(([, members]) => members.length > 0);
+}

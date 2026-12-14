@@ -22215,5 +22215,17 @@
   "020d18c320e5dd3f": "아래로 이동",
   "f706aecb14cff5d5": ["입력: ", ["tokens"], ", ", ["cached"], " 캐시됨"],
   "4dfea773d58f15a8": ["입력: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["출력: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["출력: ", ["tokens"]],
+  "78596bc4b6e80ca6": "Group by priority",
+  "36a6aed054b5b6dc": "Filter by priority",
+  "e41baed6245e3c45": "Clear priority",
+  "6fd15b27e1cbbeec": "우선순위를 업데이트할 수 없습니다",
+  "0018f9618b0a762f": "Important and urgent",
+  "c3bb86e035c319c7": "Important, not urgent",
+  "f122c57dd6407fbb": "Urgent, not important",
+  "8e562239fc78c683": "Neither important nor urgent",
+  "03eb644ec7ac0db2": "Other (unset)",
+  "a4627c1533e29c7d": "Priority",
+  "aea623e85fe923b0": "Reset all filters",
+  "48d13bc9ce37be5e": "스레드 작업"
 }

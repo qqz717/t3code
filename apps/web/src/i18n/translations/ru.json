@@ -24913,5 +24913,17 @@
   "020d18c320e5dd3f": "Переместить вниз",
   "f706aecb14cff5d5": ["Ввод: ", ["tokens"], ", ", ["cached"], " из кэша"],
   "4dfea773d58f15a8": ["Ввод: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["Вывод: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["Вывод: ", ["tokens"]],
+  "78596bc4b6e80ca6": "Group by priority",
+  "36a6aed054b5b6dc": "Filter by priority",
+  "e41baed6245e3c45": "Clear priority",
+  "6fd15b27e1cbbeec": "Не удалось обновить приоритет",
+  "0018f9618b0a762f": "Important and urgent",
+  "c3bb86e035c319c7": "Important, not urgent",
+  "f122c57dd6407fbb": "Urgent, not important",
+  "8e562239fc78c683": "Neither important nor urgent",
+  "03eb644ec7ac0db2": "Other (unset)",
+  "a4627c1533e29c7d": "Priority",
+  "aea623e85fe923b0": "Reset all filters",
+  "48d13bc9ce37be5e": "Действия с тредом"
 }

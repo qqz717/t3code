@@ -112,6 +112,55 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect("persists and broadcasts priorities without overwriting concurrent edits", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(
+        settingsPath,
+        JSON.stringify({
+          sidebarCollections: {
+            collections: [{ id: "keep", name: "Imported section" }],
+            priorities: { "local:previous": "not_important_urgent" },
+          },
+        }),
+      );
+      const updates = yield* service.subscribeChanges;
+      const change = {
+        key: "local:shared",
+        expected: null,
+        priority: "important_urgent",
+      } as const;
+      const first = yield* service.updateSettings({ threadPriorityChange: change });
+      assert.equal(first.sidebarCollections?.priorities?.[change.key], change.priority);
+      const broadcast = Option.getOrThrow(yield* Stream.runHead(updates));
+      assert.equal(broadcast.sidebarCollections?.priorities?.[change.key], change.priority);
+
+      const stale = yield* Effect.flip(
+        service.updateSettings({
+          threadPriorityChange: { ...change, priority: "important_not_urgent" },
+        }),
+      );
+      assert.equal(stale.operation, "thread-priority-conflict");
+      yield* service.updateSettings({
+        threadPriorityChange: { ...change, key: "remote:shared" },
+      });
+      yield* service.updateSettings({
+        threadPriorityChange: { ...change, expected: change.priority, priority: null },
+      });
+
+      const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(settingsPath));
+      assert.deepEqual(saved.sidebarCollections, {
+        collections: [{ id: "keep", name: "Imported section" }],
+        priorities: {
+          "local:previous": "not_important_urgent",
+          "remote:shared": "important_urgent",
+        },
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerServerSettings())),
+  );
+
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(
       Effect.gen(function* () {

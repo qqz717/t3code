@@ -414,8 +414,16 @@ export function applyServerSettingsPatch(
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
+    threadPriorityChange,
     ...patchForMerge
   } = patch;
+  let sidebarCollections = current.sidebarCollections;
+  if (threadPriorityChange !== undefined) {
+    const priorities = { ...sidebarCollections?.priorities };
+    if (threadPriorityChange.priority === null) delete priorities[threadPriorityChange.key];
+    else priorities[threadPriorityChange.key] = threadPriorityChange.priority;
+    sidebarCollections = { ...sidebarCollections, priorities };
+  }
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
     backgroundActivityProfile !== undefined
@@ -506,6 +514,7 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    ...(sidebarCollections === undefined ? {} : { sidebarCollections }),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined
