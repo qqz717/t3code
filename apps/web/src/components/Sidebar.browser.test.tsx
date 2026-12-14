@@ -17,6 +17,7 @@ import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
@@ -41,6 +42,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
+import { readLocalApi } from "../localApi";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
@@ -49,7 +51,7 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -229,6 +231,131 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
+
+it("keeps official sidebar rows and priority labels when switching views", async () => {
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: false,
+    sidebarWorkingShelfEnabled: false,
+  });
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+
+  const activeProject = project("Web");
+  const { environmentId } = activeProject;
+  const priorities = {
+    "local:thread-0": "important_urgent",
+    "local:thread-1": "important_not_urgent",
+    "local:thread-2": "not_important_urgent",
+    "local:thread-3": "not_important_not_urgent",
+  } as const;
+  const titles = ["修复登录回归", "整理发布说明", "回复构建告警", "归档旧版截图", "检查测试覆盖"];
+  const threads = titles.map((title, index) =>
+    makeThreadFixture({
+      environmentId,
+      id: ThreadId.make(`thread-${index}`),
+      projectId: activeProject.id,
+      title,
+      latestUserMessageAt: "2026-01-01T00:00:00.000Z",
+      ...(index === 0 && {
+        runtime: {
+          status: "running",
+          activeRunId: RunId.make("priority-run"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      }),
+    }),
+  );
+  const contextMenu = vi.fn().mockResolvedValue(null);
+  vi.mocked(readLocalApi).mockReturnValue({
+    contextMenu: { show: contextMenu },
+  } as unknown as ReturnType<typeof readLocalApi>);
+  vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:05");
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [
+        environmentId,
+        {
+          environment: { capabilities: {} },
+          settings: { ...DEFAULT_SERVER_SETTINGS, sidebarCollections: { priorities } },
+        } as unknown as EnvironmentServerConfig,
+      ],
+    ]),
+  );
+  vi.mocked(useThreadRouteTarget).mockReturnValue({
+    kind: "server",
+    threadRef: scopeThreadRef(environmentId, threads[0]!.id),
+  });
+  stack.defer(() => {
+    vi.mocked(readLocalApi).mockReset();
+    vi.mocked(useNowMinute).mockReset();
+    vi.mocked(useProjects).mockReset();
+    vi.mocked(usePrimaryEnvironmentId).mockReset();
+    vi.mocked(useQuietThreadShells).mockReset();
+    vi.mocked(useServerConfigs).mockReset();
+    vi.mocked(useThreadRouteTarget).mockReset();
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <div className="flex h-[680px] w-64 flex-col bg-sidebar text-sidebar-foreground">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>,
+    { locale: "zh" },
+  );
+  const labels = ["重要紧急", "重要不紧急", "不重要紧急", "不重要不紧急"] as const;
+  const toggle = screen.getByRole("button", { name: "按优先级分组" });
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  for (const label of labels)
+    await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect.element(toggle).toHaveAttribute("data-active", "true");
+  const urgent = screen.getByRole("region", { name: labels[0] });
+  const workingRow = urgent.getByTestId("sidebar-row-card");
+  await expect.element(workingRow).toHaveAttribute("aria-current", "page");
+  await expect.element(workingRow.getByText(titles[0]!, { exact: true })).toHaveClass("text-sm");
+  expect(workingRow.element().querySelector(".lucide-circle-dashed")).toBeVisible();
+  const unset = screen.getByTestId("sidebar-row-card").filter({ hasText: "检查测试覆盖" });
+  for (const label of labels) {
+    await expect.element(unset.getByRole("img", { name: label })).not.toBeInTheDocument();
+  }
+  expect(unset.element().querySelector("span.tabular-nums")?.textContent).toMatch(/5/);
+  const priorityDot = workingRow.getByRole("img", { name: labels[0] });
+  await userEvent.hover(priorityDot);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"][data-open]')).toHaveTextContent(
+      labels[0],
+    ),
+  );
+  await userEvent.click(workingRow, { button: "right" });
+  expect(contextMenu).toHaveBeenCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "thread-priority",
+        children: expect.arrayContaining(labels.map((label) => expect.objectContaining({ label }))),
+      }),
+    ]),
+    expect.anything(),
+    expect.anything(),
+  );
+
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect.element(urgent).not.toBeInTheDocument();
+});
 
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads

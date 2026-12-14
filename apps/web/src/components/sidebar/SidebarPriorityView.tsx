@@ -1,10 +1,8 @@
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ContextMenuSource, ScopedThreadRef, ThreadPriority } from "@t3tools/contracts";
+import type { ThreadPriority } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
-import { EllipsisIcon, ListFilterIcon } from "lucide-react";
-import { useState } from "react";
-import { contextMenuSourceOf } from "../../contextMenuSource";
+import { ListFilterIcon } from "lucide-react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -15,41 +13,59 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
-  groupThreadsByPriority,
   PRIORITY_DOT_CLASSES,
   PRIORITY_LABELS,
   PRIORITY_ORDER,
   type PriorityBucket,
-  type ThreadPriorities,
 } from "./sidebarPriority";
 
 export function SidebarPriorityBadge({ priority }: { priority: ThreadPriority }) {
   const messages = useMessages();
   const label = messages(PRIORITY_LABELS[priority]);
   return (
-    <span
-      role="img"
-      aria-label={label}
-      className={cn("size-1.5 shrink-0 rounded-full", PRIORITY_DOT_CLASSES[priority])}
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <span
+          role="img"
+          aria-label={label}
+          className={cn("size-1.5 shrink-0 rounded-full", PRIORITY_DOT_CLASSES[priority])}
+        />
+      }
     />
   );
 }
 
-export function SidebarPriorityView(props: {
-  threads: readonly EnvironmentThreadShell[];
-  priorities: ThreadPriorities;
-  activeKey: string | null;
-  onOpen: (ref: ScopedThreadRef) => void;
-  onMenu: (
-    ref: ScopedThreadRef,
-    position: { x: number; y: number },
-    source: ContextMenuSource,
-  ) => void;
+export function SidebarPriorityLegend() {
+  const messages = useMessages();
+  return (
+    <ul className="grid grid-cols-2 gap-x-2 gap-y-1 border-b border-sidebar-border px-2 pb-2 pt-1 text-xs text-sidebar-muted-foreground">
+      {PRIORITY_ORDER.filter((bucket) => bucket !== "unset").map((priority) => (
+        <li key={priority} className="flex min-w-0 items-start gap-1.5">
+          <span aria-hidden className="mt-[5px] flex">
+            <SidebarPriorityBadge priority={priority} />
+          </span>
+          <span>{messages(PRIORITY_LABELS[priority])}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function SidebarPriorityView({
+  groups,
+  selected,
+  setSelected,
+  renderThread,
+}: {
+  groups: ReadonlyArray<readonly [PriorityBucket, readonly EnvironmentThreadShell[]]>;
+  selected: ReadonlySet<PriorityBucket>;
+  setSelected: Dispatch<SetStateAction<ReadonlySet<PriorityBucket>>>;
+  renderThread: (thread: EnvironmentThreadShell) => ReactNode;
 }) {
   const messages = useMessages();
-  const [selected, setSelected] = useState<ReadonlySet<PriorityBucket>>(() => new Set());
-  const groups = groupThreadsByPriority(props.threads, props.priorities, selected);
   const filterLabel = messages(msg("Filter by priority"));
   return (
     <div className="flex flex-col gap-2">
@@ -94,58 +110,7 @@ export function SidebarPriorityView(props: {
         return (
           <section key={bucket} aria-label={label}>
             <h3 className="px-2 py-1 text-xs font-medium text-sidebar-muted-foreground">{label}</h3>
-            <ul className="flex flex-col gap-px">
-              {threads.map((thread) => {
-                const ref = scopeThreadRef(thread.environmentId, thread.id);
-                const key = scopedThreadKey(ref);
-                const priority = props.priorities[key];
-                const active = props.activeKey === key;
-                return (
-                  <li
-                    key={key}
-                    className={cn(
-                      "flex min-w-0 items-center rounded-md hover:bg-sidebar-row-hover",
-                      active && "bg-sidebar-row-hover",
-                    )}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      props.onMenu(
-                        ref,
-                        { x: event.clientX, y: event.clientY },
-                        contextMenuSourceOf(event),
-                      );
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => props.onOpen(ref)}
-                    >
-                      {priority === undefined ? null : <SidebarPriorityBadge priority={priority} />}
-                      <span className="truncate" dir="auto">
-                        {thread.title}
-                      </span>
-                    </button>
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={messages(msg("Thread actions"))}
-                      onClick={(event) => {
-                        const bounds = event.currentTarget.getBoundingClientRect();
-                        props.onMenu(
-                          ref,
-                          { x: bounds.left, y: bounds.bottom },
-                          contextMenuSourceOf(event),
-                        );
-                      }}
-                    >
-                      <EllipsisIcon aria-hidden />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
+            <ul className="flex flex-col gap-px">{threads.map(renderThread)}</ul>
           </section>
         );
       })}

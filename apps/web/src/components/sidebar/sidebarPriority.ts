@@ -14,17 +14,17 @@ export type ThreadPriorities = Readonly<Record<string, ThreadPriority>>;
 
 export const PRIORITY_LABELS = {
   important_urgent: msg("Important and urgent"),
-  important_not_urgent: msg("Important, not urgent"),
-  not_important_urgent: msg("Urgent, not important"),
+  important_not_urgent: msg("Important and not urgent"),
+  not_important_urgent: msg("Not important and urgent"),
   not_important_not_urgent: msg("Neither important nor urgent"),
   unset: msg("Other (unset)"),
 } satisfies Record<PriorityBucket, string>;
 
 export const PRIORITY_DOT_CLASSES = {
-  important_urgent: "bg-rose-500",
-  important_not_urgent: "bg-amber-500",
-  not_important_urgent: "bg-sky-500",
-  not_important_not_urgent: "bg-muted-foreground",
+  important_urgent: "bg-red-500",
+  important_not_urgent: "bg-orange-500",
+  not_important_urgent: "bg-blue-500",
+  not_important_not_urgent: "bg-violet-500",
 } satisfies Record<ThreadPriority, string>;
 
 const PRIORITY_ACTION_PREFIX = "thread-priority:";

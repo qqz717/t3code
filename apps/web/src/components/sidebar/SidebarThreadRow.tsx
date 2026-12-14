@@ -1300,9 +1300,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {props.priority === undefined ? null : (
-        <span className="me-1.5 inline-flex align-middle">
-          <SidebarPriorityBadge priority={props.priority} />
+      {props.preview ? null : (
+        <span className="me-1.5 inline-flex w-1.5 align-middle">
+          {props.priority === undefined ? null : <SidebarPriorityBadge priority={props.priority} />}
         </span>
       )}
       {thread.title}
