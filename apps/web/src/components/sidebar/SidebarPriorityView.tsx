@@ -15,23 +15,33 @@ import {
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
-  PRIORITY_DOT_CLASSES,
+  PRIORITY_COLORS,
   PRIORITY_LABELS,
   PRIORITY_ORDER,
   type PriorityBucket,
 } from "./sidebarPriority";
+
+function priorityDotStyle(priority: ThreadPriority) {
+  return { backgroundColor: PRIORITY_COLORS[priority] };
+}
 
 export function SidebarPriorityBadge({ priority }: { priority: ThreadPriority }) {
   const messages = useMessages();
   const label = messages(PRIORITY_LABELS[priority]);
   return (
     <SharedTooltipTrigger
-      label={label}
+      label={
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden className="size-1.5 rounded-full" style={priorityDotStyle(priority)} />
+          {label}
+        </span>
+      }
       render={
         <span
           role="img"
           aria-label={label}
-          className={cn("size-1.5 shrink-0 rounded-full", PRIORITY_DOT_CLASSES[priority])}
+          className="size-1.5 shrink-0 rounded-full"
+          style={priorityDotStyle(priority)}
         />
       }
     />
@@ -90,6 +100,15 @@ export function SidebarPriorityView({
                   })
                 }
               >
+                {bucket === "unset" ? (
+                  <span aria-hidden className="size-1.5 shrink-0" />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="size-1.5 shrink-0 rounded-full"
+                    style={priorityDotStyle(bucket)}
+                  />
+                )}
                 {messages(PRIORITY_LABELS[bucket])}
               </MenuCheckboxItem>
             ))}
@@ -107,9 +126,27 @@ export function SidebarPriorityView({
       ) : null}
       {groups.map(([bucket, threads]) => {
         const label = messages(PRIORITY_LABELS[bucket]);
+        const color = bucket === "unset" ? undefined : PRIORITY_COLORS[bucket];
         return (
-          <section key={bucket} aria-label={label}>
-            <h3 className="px-2 py-1 text-xs font-medium text-sidebar-muted-foreground">{label}</h3>
+          <section
+            key={bucket}
+            aria-label={label}
+            className={color && "rounded-lg p-1"}
+            style={color ? { backgroundColor: `${color}1a` } : undefined}
+          >
+            <h3
+              className={cn(
+                "px-2 py-1 text-xs",
+                color ? "font-semibold" : "font-medium text-sidebar-muted-foreground",
+              )}
+              style={
+                color
+                  ? { color: `color-mix(in srgb, ${color} 50%, var(--sidebar-foreground))` }
+                  : undefined
+              }
+            >
+              {label}
+            </h3>
             <ul className="flex flex-col gap-px">{threads.map(renderThread)}</ul>
           </section>
         );

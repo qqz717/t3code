@@ -315,14 +315,42 @@ it("keeps official sidebar rows and priority labels when switching views", async
     { locale: "zh" },
   );
   const labels = ["重要紧急", "重要不紧急", "不重要紧急", "不重要不紧急"] as const;
+  const colors = ["239, 68, 68", "16, 185, 129", "234, 179, 8", "148, 163, 184"] as const;
   const toggle = screen.getByRole("button", { name: "按优先级分组" });
   await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-  for (const label of labels)
+  for (const [index, label] of labels.entries()) {
     await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+    const legendDot = screen
+      .getByText(label, { exact: true })
+      .element()
+      .parentElement!.querySelector('[role="img"]')!;
+    expect(getComputedStyle(legendDot).backgroundColor).toBe(`rgb(${colors[index]})`);
+  }
 
   await userEvent.click(toggle);
   await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
   await expect.element(toggle).toHaveAttribute("data-active", "true");
+  const unsetGroup = screen.getByRole("region", { name: "其他（未设定）" });
+  expect(getComputedStyle(unsetGroup.element()).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  await expect
+    .element(unsetGroup.getByRole("heading"))
+    .toHaveClass("text-sidebar-muted-foreground");
+  const groupHeadings = screen.getByRole("heading", {
+    name: /^(重要紧急|重要不紧急|不重要紧急|不重要不紧急|其他（未设定）)$/,
+  });
+  expect(groupHeadings.elements().map((heading) => heading.textContent)).toEqual([
+    ...labels,
+    "其他（未设定）",
+  ]);
+  for (const [index, label] of labels.entries()) {
+    const group = screen.getByRole("region", { name: label });
+    await expect.element(group).toHaveClass("rounded-lg", "p-1");
+    await expect.element(group.getByRole("heading")).toHaveClass("font-semibold");
+    expect(getComputedStyle(group.element()).backgroundColor).toBe(`rgba(${colors[index]}, 0.1)`);
+    expect(
+      getComputedStyle(group.getByRole("img", { name: label }).element()).backgroundColor,
+    ).toBe(`rgb(${colors[index]})`);
+  }
   const urgent = screen.getByRole("region", { name: labels[0] });
   const workingRow = urgent.getByTestId("sidebar-row-card");
   await expect.element(workingRow).toHaveAttribute("aria-current", "page");
@@ -345,7 +373,14 @@ it("keeps official sidebar rows and priority labels when switching views", async
     expect.arrayContaining([
       expect.objectContaining({
         id: "thread-priority",
-        children: expect.arrayContaining(labels.map((label) => expect.objectContaining({ label }))),
+        children: expect.arrayContaining(
+          labels.map((label) =>
+            expect.objectContaining({
+              label,
+              iconImage: expect.stringMatching(/^data:image\/png;/),
+            }),
+          ),
+        ),
       }),
     ]),
     expect.anything(),

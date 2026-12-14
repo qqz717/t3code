@@ -6,8 +6,8 @@ export const PRIORITY_ORDER = [
   "important_urgent",
   "important_not_urgent",
   "not_important_urgent",
-  "unset",
   "not_important_not_urgent",
+  "unset",
 ] as const;
 export type PriorityBucket = (typeof PRIORITY_ORDER)[number];
 export type ThreadPriorities = Readonly<Record<string, ThreadPriority>>;
@@ -20,12 +20,24 @@ export const PRIORITY_LABELS = {
   unset: msg("Other (unset)"),
 } satisfies Record<PriorityBucket, string>;
 
-export const PRIORITY_DOT_CLASSES = {
-  important_urgent: "bg-red-500",
-  important_not_urgent: "bg-orange-500",
-  not_important_urgent: "bg-blue-500",
-  not_important_not_urgent: "bg-violet-500",
+export const PRIORITY_COLORS = {
+  important_urgent: "#ef4444",
+  important_not_urgent: "#10b981",
+  not_important_urgent: "#eab308",
+  not_important_not_urgent: "#94a3b8",
 } satisfies Record<ThreadPriority, string>;
+
+function priorityMenuIcon(color: string): { iconImage?: string } {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext("2d");
+  if (!context) return {};
+  context.fillStyle = color;
+  context.beginPath();
+  context.arc(16, 16, 6, 0, 2 * Math.PI);
+  context.fill();
+  return { iconImage: canvas.toDataURL() };
+}
 
 const PRIORITY_ACTION_PREFIX = "thread-priority:";
 const CLEAR_PRIORITY = `${PRIORITY_ACTION_PREFIX}clear`;
@@ -51,6 +63,7 @@ export function threadPriorityMenu(
         id: `${PRIORITY_ACTION_PREFIX}${priority}` as const,
         label: resolve(PRIORITY_LABELS[priority]),
         checked: current === priority,
+        ...priorityMenuIcon(PRIORITY_COLORS[priority]),
       })),
       {
         id: CLEAR_PRIORITY,
