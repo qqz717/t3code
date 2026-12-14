@@ -3580,6 +3580,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const rowProps: ComponentProps<typeof SidebarThreadRow> = {
       thread,
       priority: priorities[threadKey],
+      inTintedPriorityGroup: priorityViewOpen && priorities[threadKey] !== undefined,
       variant: rowVariant,
       lastInGroup: outline?.collapsed === true || outline?.members.at(-1) === thread,
       followsGroupDrag: outline !== undefined && outline === draggedOutline,

@@ -679,6 +679,7 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   priority?: ThreadPriority | undefined;
+  inTintedPriorityGroup?: boolean;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1193,6 +1194,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : shouldRecede
             ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
             : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+    props.inTintedPriorityGroup &&
+      (props.isActive || isSelected || props.sweepAction !== null
+        ? "light:bg-white/40 light:ring-sidebar-border/28"
+        : "light:hover:bg-white/20 light:hover:not-focus-visible:ring-1 light:hover:not-focus-visible:ring-inset light:hover:not-focus-visible:ring-sidebar-border/14"),
     shouldRecede &&
       (status === "preparing" || status === "working") &&
       "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
