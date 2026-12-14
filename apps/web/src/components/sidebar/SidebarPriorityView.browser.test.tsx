@@ -33,6 +33,8 @@ function PriorityFixture({ onOpen }: { onOpen: (ref: ScopedThreadRef) => void })
       groups={groupThreadsByPriority([local, remote], priorities, selected)}
       selected={selected}
       setSelected={setSelected}
+      collapsed={new Set()}
+      onToggleGroup={() => {}}
       renderThread={(thread) => (
         <li key={thread.environmentId}>
           <button

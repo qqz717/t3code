@@ -679,7 +679,7 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   priority?: ThreadPriority | undefined;
-  inTintedPriorityGroup?: boolean;
+  inPriorityGroup?: boolean;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1194,7 +1194,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : shouldRecede
             ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
             : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
-    props.inTintedPriorityGroup &&
+    props.inPriorityGroup &&
+      props.priority !== undefined &&
       (props.isActive || isSelected || props.sweepAction !== null
         ? "light:bg-white/40 light:ring-sidebar-border/28"
         : "light:hover:bg-white/20 light:hover:not-focus-visible:ring-1 light:hover:not-focus-visible:ring-inset light:hover:not-focus-visible:ring-sidebar-border/14"),
@@ -1261,6 +1262,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const priorityBadge =
+    props.priority === undefined ? null : <SidebarPriorityBadge priority={props.priority} />;
+  const groupedPrioritySlot = props.inPriorityGroup ? (
+    <span className="flex h-5 w-1.5 shrink-0 items-center">{priorityBadge}</span>
+  ) : null;
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1305,10 +1311,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {props.preview ? null : (
-        <span className="me-1.5 inline-flex w-1.5 align-middle">
-          {props.priority === undefined ? null : <SidebarPriorityBadge priority={props.priority} />}
-        </span>
+      {props.preview || props.inPriorityGroup ? null : (
+        <span className="me-1.5 inline-flex w-1.5 align-middle">{priorityBadge}</span>
       )}
       {thread.title}
       {isRegeneratingTitle ? (
@@ -1757,6 +1761,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
       )}
     >
+      {variant === "card" && titleLine === "bottom" ? groupedPrioritySlot : null}
       {renderLine("bottom", tokensFor("bottom"))}
     </div>
   );
@@ -1854,7 +1859,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                props.inPriorityGroup ? "ps-2" : outline ? "ps-3" : inFolder && "ps-9",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1868,6 +1873,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            {groupedPrioritySlot}
             {inFolder ? null : (
               <span
                 className={cn(
@@ -2126,6 +2132,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            props.inPriorityGroup && "ps-2",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -2144,6 +2151,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {titleLine === "top" ? groupedPrioritySlot : null}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
@@ -2263,6 +2271,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   : "h-5 items-center",
               )}
             >
+              {titleLine === "middle" ? groupedPrioritySlot : null}
               {titleLineItems}
             </div>
           )}

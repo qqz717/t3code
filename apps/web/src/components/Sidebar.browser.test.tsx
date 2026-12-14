@@ -392,6 +392,110 @@ it("keeps official sidebar rows and priority labels when switching views", async
   await expect.element(urgent).not.toBeInTheDocument();
 });
 
+it("jumps from the priority legend, opens the view and collapsed groups, and skips empty groups", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+
+  const activeProject = project("Legend");
+  const { environmentId } = activeProject;
+  const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [
+        environmentId,
+        {
+          environment: { capabilities: {} },
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            sidebarCollections: {
+              priorities: {
+                [scopedThreadKey(scopeThreadRef(environmentId, threads[0]!.id))]:
+                  "important_urgent",
+                [scopedThreadKey(scopeThreadRef(environmentId, threads[1]!.id))]:
+                  "not_important_not_urgent",
+              },
+            },
+          },
+        } as unknown as EnvironmentServerConfig,
+      ],
+    ]),
+  );
+  stack.defer(() => {
+    vi.mocked(useProjects).mockReset();
+    vi.mocked(usePrimaryEnvironmentId).mockReset();
+    vi.mocked(useQuietThreadShells).mockReset();
+    vi.mocked(useServerConfigs).mockReset();
+  });
+
+  await using screen = await render(
+    <SidebarProvider>
+      <div className="flex h-[460px] w-64 flex-col bg-sidebar text-sidebar-foreground">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>,
+    { locale: "zh" },
+  );
+  const toggle = screen.getByRole("button", { name: "按优先级分组" });
+  const legendButton = (name: string) => screen.getByRole("button", { name, exact: true }).first();
+  const emptyLegend = legendButton("不重要紧急");
+  const targetLegend = legendButton("不重要不紧急");
+  const viewport = screen.container.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+  using scrollTo = vi.spyOn(viewport, "scrollTo");
+
+  await userEvent.click(emptyLegend);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  emptyLegend.element().focus();
+  await userEvent.tab();
+  await expect.element(targetLegend).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  const group = screen.getByRole("region", { name: "不重要不紧急" });
+  const heading = group.getByRole("heading");
+  const collapse = heading.getByRole("button");
+  const row = group.getByRole("listitem");
+  const expectAtTop = async () => {
+    await vi.waitFor(() => {
+      expect(
+        heading.element().getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+      ).toBeCloseTo(12, 0);
+    });
+  };
+  await expectAtTop();
+  await expect.element(row).toBeVisible();
+
+  await userEvent.click(collapse);
+  await expect.element(collapse).toHaveAttribute("aria-expanded", "false");
+  await expect.element(row).not.toBeInTheDocument();
+  await userEvent.click(legendButton("重要紧急"));
+  await vi.waitFor(() => {
+    const firstHeading = screen.getByRole("heading", { name: "重要紧急" }).element();
+    expect(
+      firstHeading.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+    ).toBeCloseTo(12, 0);
+  });
+
+  emptyLegend.element().focus();
+  await userEvent.tab();
+  await userEvent.keyboard(" ");
+  await expect.element(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect.element(row).toBeVisible();
+  await expectAtTop();
+
+  const top = viewport.scrollTop;
+  scrollTo.mockClear();
+  await userEvent.click(emptyLegend);
+  expect(scrollTo).not.toHaveBeenCalled();
+  expect(viewport.scrollTop).toBe(top);
+});
+
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {

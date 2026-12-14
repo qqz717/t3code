@@ -76,6 +76,7 @@ import {
   type ScopedThreadRef,
   type ThreadGroup,
   type ThreadId,
+  type ThreadPriority,
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
@@ -92,6 +93,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
 
 import {
@@ -1081,6 +1083,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [priorityFilters, setPriorityFilters] = useState<ReadonlySet<PriorityBucket>>(
     () => new Set(),
   );
+  const [collapsedPriorityGroups, setCollapsedPriorityGroups] = useState<
+    ReadonlySet<PriorityBucket>
+  >(() => new Set());
   const priorityConfig =
     primaryEnvironmentId === null ? undefined : serverConfigs.get(primaryEnvironmentId);
   const priorities = priorityConfig?.settings.sidebarCollections?.priorities ?? EMPTY_PRIORITIES;
@@ -1137,6 +1142,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const threadListRef = useRef<HTMLUListElement | null>(null);
   const searchResultsListRef = useRef<HTMLUListElement | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement | null>(null);
+  const priorityScrollEndRef = useRef<HTMLDivElement | null>(null);
   const dragLabelOffsetRef = useRef(0);
   const dragCarriedRef = useRef<{ height: number; contentHeight: number } | null>(null);
   const listMotionRef = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
@@ -1453,8 +1459,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
   const visibleThreadByKey = priorityGroups
     ? new Map(
-        priorityGroups.flatMap(([, members]) =>
-          members.map((thread) => [threadShellKey(thread), thread] as const),
+        priorityGroups.flatMap(([bucket, members]) =>
+          collapsedPriorityGroups.has(bucket)
+            ? []
+            : members.map((thread) => [threadShellKey(thread), thread] as const),
         ),
       )
     : threadByKey;
@@ -1660,6 +1668,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setThreadSearchQuery("");
     setScrollActiveSearchResult(true);
     setSearchHighlightKey(null);
+  };
+  const jumpToPriorityGroup = (priority: ThreadPriority) => {
+    if (!searchableThreads.some((thread) => priorities[threadShellKey(thread)] === priority))
+      return;
+
+    // Commit the expanded list before measuring the sidebar's scroll target.
+    flushSync(() => {
+      if (isSearchingThreads) clearThreadSearch();
+      setPriorityViewOpen(true);
+      if (priorityFilters.size > 0 && !priorityFilters.has(priority)) {
+        setPriorityFilters(new Set([...priorityFilters, priority]));
+      }
+      if (collapsedPriorityGroups.has(priority)) {
+        const next = new Set(collapsedPriorityGroups);
+        next.delete(priority);
+        setCollapsedPriorityGroups(next);
+      }
+    });
+
+    const content = sidebarContentRef.current;
+    const viewport = content?.closest("[data-slot=scroll-area-viewport]");
+    const heading = content?.querySelector(`[data-sidebar-priority-heading="${priority}"]`);
+    const scrollEnd = priorityScrollEndRef.current;
+    if (!viewport || !heading || !scrollEnd) return;
+
+    // Leave the heading below the scroll area's top fade, even for the last group.
+    const targetY = heading.getBoundingClientRect().top - 12;
+    const top = viewport.scrollTop + targetY - viewport.getBoundingClientRect().top;
+    const extraHeight = Math.ceil(
+      targetY + viewport.clientHeight - scrollEnd.getBoundingClientRect().top,
+    );
+    scrollEnd.style.height = `${Math.max(0, extraHeight)}px`;
+    viewport.scrollTo({
+      top,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
   };
   const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
@@ -3580,7 +3626,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const rowProps: ComponentProps<typeof SidebarThreadRow> = {
       thread,
       priority: priorities[threadKey],
-      inTintedPriorityGroup: priorityViewOpen && priorities[threadKey] !== undefined,
+      inPriorityGroup: priorityViewOpen,
       variant: rowVariant,
       lastInGroup: outline?.collapsed === true || outline?.members.at(-1) === thread,
       followsGroupDrag: outline !== undefined && outline === draggedOutline,
@@ -3721,7 +3767,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            <SidebarPriorityLegend />
+            <SidebarPriorityLegend onJump={jumpToPriorityGroup} />
           </SidebarGroup>
         }
       >
@@ -3852,14 +3898,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </div>
           ) : null}
           {!isSearchingThreads && priorityGroups ? (
-            <SidebarPriorityView
-              groups={priorityGroups}
-              selected={priorityFilters}
-              setSelected={setPriorityFilters}
-              renderThread={(thread) =>
-                renderThreadRow(thread, sectionByThreadKey.get(threadShellKey(thread))!)
-              }
-            />
+            <>
+              <SidebarPriorityView
+                groups={priorityGroups}
+                selected={priorityFilters}
+                setSelected={setPriorityFilters}
+                collapsed={collapsedPriorityGroups}
+                onToggleGroup={(bucket) => {
+                  setCollapsedPriorityGroups((current) => {
+                    const next = new Set(current);
+                    if (next.has(bucket)) next.delete(bucket);
+                    else next.add(bucket);
+                    return next;
+                  });
+                }}
+                renderThread={(thread) =>
+                  renderThreadRow(thread, sectionByThreadKey.get(threadShellKey(thread))!)
+                }
+              />
+              <div ref={priorityScrollEndRef} aria-hidden className="shrink-0" />
+            </>
           ) : null}
           {!isSearchingThreads && !priorityViewOpen ? (
             <DndContext
