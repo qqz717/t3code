@@ -8,6 +8,7 @@ import {
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
+import { notifyPriorityDraftSent } from "../sidebar/useSidebarPriorities";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -1786,6 +1787,8 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (draftId !== null && sentDraftThreadRef)
+          notifyPriorityDraftSent(draftId, sentDraftThreadRef);
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

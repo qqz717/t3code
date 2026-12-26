@@ -1,7 +1,11 @@
 import { initializeGT } from "gt-react";
 
 import { loadOptionalChunk } from "../lib/chunkReloadGuard";
+import priorityTranslations from "./custom-translations.json";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
+
+const prioritiesByLocale: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
+  priorityTranslations;
 
 // English is the source text, so it never loads a chunk.
 async function loadTranslations(locale: string): Promise<unknown> {
@@ -9,7 +13,9 @@ async function loadTranslations(locale: string): Promise<unknown> {
   const module: { default: unknown } = await loadOptionalChunk(
     () => import(`./translations/${locale}.json`),
   );
-  return module.default;
+  const catalog = module.default;
+  if (typeof catalog !== "object" || catalog === null) return catalog;
+  return { ...catalog, ...prioritiesByLocale[locale] };
 }
 
 initializeGT({

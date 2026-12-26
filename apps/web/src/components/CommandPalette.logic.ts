@@ -30,7 +30,11 @@ import {
   type AddProjectRemoteSourceReadiness,
 } from "@t3tools/client-runtime/operations/projects";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef, EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type {
+  ScopedProjectRef,
+  ScopedThreadRef,
+  EnvironmentMachineKind,
+} from "@t3tools/contracts/environment";
 import type { FilesystemBrowseEntry } from "@t3tools/contracts/filesystem";
 import {
   type KeybindingCommand,
@@ -93,7 +97,16 @@ export interface WorkspaceFolderPickerTarget {
 }
 
 export type CommandPaletteOpenIntent =
-  | { readonly kind: "new-thread-in" | "change-theme" }
+  | { readonly kind: "change-theme" }
+  | {
+      readonly kind: "new-thread-in";
+      readonly chooseProject?: (project: ScopedProjectRef) => Promise<unknown>;
+    }
+  | {
+      readonly kind: "new-project";
+      readonly environmentId: EnvironmentId;
+      readonly onCreated: (project: ScopedProjectRef) => void;
+    }
   | { readonly kind: "change-workspace-folder"; readonly target: WorkspaceFolderPickerTarget }
   | {
       readonly kind: "add-project";
@@ -126,7 +139,15 @@ export type CommandPaletteUiAction =
       readonly linkedThreads?: CommandPaletteLinkedThreads;
     }
   | { readonly _tag: "OpenAddProject"; readonly draftId?: DraftId }
-  | { readonly _tag: "OpenNewThreadIn" }
+  | {
+      readonly _tag: "OpenNewThreadIn";
+      readonly chooseProject?: (project: ScopedProjectRef) => Promise<unknown>;
+    }
+  | {
+      readonly _tag: "OpenNewProject";
+      readonly environmentId: EnvironmentId;
+      readonly onCreated: (project: ScopedProjectRef) => void;
+    }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
   | {
@@ -193,7 +214,16 @@ export function reduceCommandPaletteUiState(
     case "OpenWorkspaceFolder":
       return openWithIntent({ kind: "change-workspace-folder", target: action.target });
     case "OpenNewThreadIn":
-      return openWithIntent({ kind: "new-thread-in" });
+      return openWithIntent({
+        kind: "new-thread-in",
+        ...(action.chooseProject ? { chooseProject: action.chooseProject } : {}),
+      });
+    case "OpenNewProject":
+      return openWithIntent({
+        kind: "new-project",
+        environmentId: action.environmentId,
+        onCreated: action.onCreated,
+      });
     case "OpenChangeTheme":
       return openWithIntent({ kind: "change-theme" });
   }

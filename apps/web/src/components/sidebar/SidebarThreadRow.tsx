@@ -39,6 +39,8 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { SidebarPriorityBadge } from "./SidebarPriorityView";
+import { PRIORITY_COLORS, type ThreadPriority } from "./sidebarPriority";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
@@ -877,6 +879,9 @@ export function ThreadTopStatusLabel(props: {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
+  priority?: ThreadPriority | undefined;
+  inPriorityGroup?: boolean;
+  inPriorityProject?: boolean;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -992,7 +997,7 @@ function ThreadRenameInput(props: {
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
       className={cn(
-        "min-w-0 flex-1 rounded-sm bg-card px-1 text-sm font-medium text-card-foreground outline-none ring-1 ring-inset ring-input focus:ring-foreground",
+        "min-w-0 flex-1 rounded-sm bg-card px-1 font-medium text-card-foreground outline-none ring-1 ring-inset ring-input focus:ring-foreground",
         props.className,
       )}
     />
@@ -1305,6 +1310,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A thread dragged on its own can land in another group, so it drops its tint.
   const groupTint =
     variant === "outline" && props.dragInGroup == null ? props.groupTint : undefined;
+  const priorityColor = props.priority === undefined ? undefined : PRIORITY_COLORS[props.priority];
+  const highlighted = props.isActive || isSelected || props.sweepAction !== null;
+  const priorityRowStyle =
+    props.inPriorityGroup && highlighted && priorityColor
+      ? ({
+          "--priority-row-bg": `color-mix(in srgb, ${priorityColor} 12%, transparent)`,
+          "--priority-row-ring": `color-mix(in srgb, ${priorityColor} 26%, transparent)`,
+        } as CSSProperties)
+      : undefined;
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
@@ -1322,6 +1336,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : shouldRecede
             ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
             : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+    priorityRowStyle && "light:bg-(--priority-row-bg) light:ring-(color:--priority-row-ring)",
+    props.inPriorityGroup &&
+      highlighted &&
+      "dark:bg-sidebar-foreground/15 dark:text-sidebar-foreground dark:ring-1 dark:ring-sidebar-foreground/25 dark:ring-inset",
+    props.inPriorityGroup && !highlighted && "light:hover:bg-black/[0.055]",
+    props.inPriorityGroup &&
+      !highlighted &&
+      "dark:hover:bg-sidebar-foreground/10 dark:hover:text-sidebar-foreground",
     shouldRecede &&
       (status === "preparing" || status === "working") &&
       "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
@@ -1385,6 +1407,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const priorityBadge =
+    props.priority === undefined ? null : (
+      <SidebarPriorityBadge priority={props.priority} muted={props.inPriorityProject === true} />
+    );
+  const groupedPrioritySlot = props.inPriorityGroup ? (
+    <span className="flex h-5 w-1.5 shrink-0 items-center">{priorityBadge}</span>
+  ) : null;
+  // oxlint-disable-next-line shadcn/no-arbitrary-values -- Match priority headings while preserving thread line height.
+  const titleFontSize = props.inPriorityGroup ? "text-[13px] leading-5" : "text-sm";
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1394,6 +1425,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // Card lines clip their overflow, so only padded slim and folder rows can let the frame bleed.
       // Stretched, so a spacer on the title's line cannot take half the field.
       className={cn(
+        titleFontSize,
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, true),
         variant !== "card" && "-mx-1",
       )}
@@ -1402,7 +1434,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <span
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
-        "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+        "min-w-0 text-start transition-opacity motion-reduce:transition-none",
+        titleFontSize,
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
         shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
@@ -1433,6 +1466,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      {props.preview || props.inPriorityGroup ? null : (
+        <span className="me-1.5 inline-flex w-1.5 align-middle">{priorityBadge}</span>
+      )}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
@@ -1864,6 +1900,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
       )}
     >
+      {variant === "card" && titleLine === "bottom" ? groupedPrioritySlot : null}
       {renderLine("bottom", tokensFor("bottom"))}
     </div>
   );
@@ -1884,6 +1921,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
+    const compactSingleLine = !multiline && props.inPriorityGroup;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -1895,7 +1933,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
         : outline
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
-          : "[contain-intrinsic-size:auto_--spacing(9)]",
+          : compactSingleLine
+            ? "[contain-intrinsic-size:auto_--spacing(7)]"
+            : "[contain-intrinsic-size:auto_--spacing(9)]",
     );
     // Outline rows show no time, so the hover controls take their own room instead of covering
     // the traits at the end of the line.
@@ -1965,14 +2005,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     : "sidebar-row-slim"
               }
               aria-busy={isRegeneratingTitle || undefined}
+              style={priorityRowStyle}
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
-                  : "flex h-9 items-center gap-2.5 px-2.5",
+                  : "flex items-center gap-2.5 px-2.5",
+                !multiline && (compactSingleLine ? "h-7" : "h-9"),
                 // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                props.inPriorityGroup ? "ps-2" : outline ? "ps-3" : inFolder && "ps-9",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1986,6 +2028,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            {groupedPrioritySlot}
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2200,6 +2243,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
+            style={priorityRowStyle}
             className={rowSurfaceClassName}
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
@@ -2216,6 +2260,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            props.inPriorityGroup && "ps-2",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -2234,6 +2279,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {titleLine === "top" ? groupedPrioritySlot : null}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
@@ -2351,6 +2397,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   : "h-5 items-center",
               )}
             >
+              {titleLine === "middle" ? groupedPrioritySlot : null}
               {titleLineItems}
             </div>
           )}

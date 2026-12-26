@@ -335,6 +335,8 @@ function openIntentView(
         addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: NEW_THREAD_IN_GROUP, label: resolve(msg("Projects")), items: [] }],
       };
+    case "new-project":
+      return { addonIcon: <FolderGit2Icon className={ADDON_ICON_CLASS} />, groups: [] };
     case "change-theme":
       return {
         addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
@@ -563,7 +565,8 @@ function OpenCommandPaletteDialog(props: {
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     label: "project unarchive",
   });
-  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject, startScratchThread } =
+    useScratchProject();
   const startTriage = useStartTriage();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
@@ -682,15 +685,22 @@ function OpenCommandPaletteDialog(props: {
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
   const [pendingBrowseItemValue, setPendingBrowseItemValue] = useState<string | null>(null);
+  const newProjectIntent = props.openIntent?.kind === "new-project" ? props.openIntent : null;
+  const chooseThreadProject =
+    props.openIntent?.kind === "new-thread-in" ? props.openIntent.chooseProject : undefined;
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+    newProjectIntent?.environmentId ?? null,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
   const [newProjectFlow, setNewProjectFlow] = useState<{
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
-  } | null>(null);
+  } | null>(
+    newProjectIntent
+      ? { environmentId: newProjectIntent.environmentId, sourcesEnvironmentId: null }
+      : null,
+  );
   const [newProjectPublishes, setNewProjectPublishes] = useState(false);
   const [newProjectPublishKind, setNewProjectPublishKind] =
     useState<SourceControlProviderKind | null>(null);
@@ -1149,7 +1159,9 @@ function OpenCommandPaletteDialog(props: {
         locationByEnvironmentId: projectEnvironmentLocationById,
         pin: projectPin,
         runProject: async (project) => {
-          await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+          await (chooseThreadProject ?? handleNewThread)(
+            scopeProjectRef(project.environmentId, project.id),
+          );
         },
       });
       if (scratchTargetEnvironmentId === null) return projectItems;
@@ -1173,7 +1185,12 @@ function OpenCommandPaletteDialog(props: {
           title: gt`No project`,
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
+          run: async () => {
+            if (!chooseThreadProject) return startScratchThread(scratchTargetEnvironmentId);
+            const scratch = await openScratchProject(scratchTargetEnvironmentId);
+            if (scratch)
+              await chooseThreadProject(scopeProjectRef(scratch.environmentId, scratch.id));
+          },
         },
         ...projectItems.slice(noProjectIndex),
       ];
@@ -2670,7 +2687,10 @@ function OpenCommandPaletteDialog(props: {
           name: newProjectName,
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
         },
-        (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
+        (projectRef, project) => {
+          newProjectIntent?.onCreated(projectRef);
+          return openSyncedProject(projectRef, project, projectOpen);
+        },
       ),
     );
     newProjectSubmittingRef.current = false;

@@ -5,6 +5,10 @@ import {
   sortInboxThreadsByReturn,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+import { GTProvider, mSource } from "gt-react";
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -50,9 +54,911 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
+import { prioritySectionMenu, PriorityTreeRows } from "./sidebar/PriorityTreeRows";
+import { SidebarThreadRow } from "./sidebar/SidebarThreadRow";
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebar/sidebarRowLayout";
+import {
+  buildPriorityTree,
+  emptyPriorityLayout,
+  isPriorityThreadArrival,
+  positionPriorityNode,
+  priorityDropTarget,
+  priorityLayoutSchema,
+  priorityNodeHasActiveContent,
+  prioritySectionSettledScopes,
+  priorityThreadKey,
+  priorityThreadNodes,
+  priorityThreadsForMode,
+  priorityTreeForMode,
+  removePrioritySection,
+  reopenPriorityAncestors,
+  setPrioritySectionSettled,
+  type PriorityViewMode,
+} from "./sidebar/priorityLayout";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
+import { Menu } from "./ui/menu";
+import { PriorityFilterMenu, SidebarPriorityView } from "./sidebar/SidebarPriorityView";
+import {
+  emptyPriorityVisibility,
+  filterPriorityTreeByVisibility,
+  hidePriorityNode,
+  priorityVisibilityRows,
+} from "./sidebar/priorityVisibility";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
+
+describe("priority sidebar section numbering", () => {
+  const treeFor = (layout: typeof emptyPriorityLayout) => buildPriorityTree(layout, [], new Map());
+
+  function renderPriorityTree(
+    tree: ReturnType<typeof buildPriorityTree>,
+    mode: PriorityViewMode = "active",
+    settledCount = 0,
+    visibility = emptyPriorityVisibility,
+    layout = emptyPriorityLayout,
+  ) {
+    const modeTree = priorityTreeForMode(tree, layout, mode);
+    const visible = filterPriorityTreeByVisibility(modeTree, visibility);
+    return renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(PriorityTreeRows, {
+          tree: visible,
+          layoutTree: tree,
+          mode,
+          settledCount,
+          collapsed: [],
+          hasUnfilteredGroups: modeTree.groups.length > 0,
+          onOnly() {},
+          onHide() {},
+          onReset() {},
+          onToggle() {},
+          onDrop() {},
+          onAddThread() {},
+          onAddProject() {},
+          onSaveSection() {},
+          onDeleteSection() {},
+          onSetSectionCompleted() {},
+          renderThread: (thread) => thread.title,
+        }),
+      ),
+    );
+  }
+
+  function renderedNumbers(layout: typeof emptyPriorityLayout) {
+    return Array.from(
+      renderPriorityTree(treeFor(layout)).matchAll(
+        /<span aria-hidden="true"[^>]*>([\d.]+)<\/span><span[^>]*>([^<]+)<\/span>/g,
+      ),
+      ([, number, title]) => [title, number],
+    );
+  }
+
+  it("numbers the current section order in each group and renumbers reordered or promoted sections", () => {
+    const group = "important_urgent";
+    const layout = {
+      ...emptyPriorityLayout,
+      children: {
+        [group]: ["a", "b"],
+        a: ["a1", "a2"],
+        b: ["b1"],
+        important_not_urgent: ["c"],
+      },
+      sections: { a: "A", b: "B", a1: "First", a2: "Second", b1: "Third", c: "C" },
+    };
+    expect(renderedNumbers(layout)).toEqual([
+      ["A", "1"],
+      ["First", "1.1"],
+      ["Second", "1.2"],
+      ["B", "2"],
+      ["Third", "2.1"],
+      ["C", "1"],
+    ]);
+
+    const parentsReordered = positionPriorityNode(layout, treeFor(layout), "b", {
+      parent: group,
+      before: "a",
+    });
+    const childrenReordered = positionPriorityNode(
+      parentsReordered,
+      treeFor(parentsReordered),
+      "a2",
+      { parent: "a", before: "a1" },
+    );
+    expect(renderedNumbers(childrenReordered)).toEqual([
+      ["B", "1"],
+      ["Third", "1.1"],
+      ["A", "2"],
+      ["Second", "2.1"],
+      ["First", "2.2"],
+      ["C", "1"],
+    ]);
+
+    const { a: _removedSection, ...sections } = childrenReordered.sections;
+    expect(
+      renderedNumbers({
+        ...childrenReordered,
+        sections,
+        children: { [group]: ["b", "a2", "a1"], b: ["b1"], important_not_urgent: ["c"] },
+      }),
+    ).toEqual([
+      ["B", "1"],
+      ["Third", "1.1"],
+      ["Second", "2"],
+      ["First", "3"],
+      ["C", "1"],
+    ]);
+  });
+
+  it("places section chevrons after the count and project chevrons before the icon", () => {
+    const projectId = ProjectId.make("fixture-project");
+    const tree = buildPriorityTree(
+      {
+        ...emptyPriorityLayout,
+        children: { important_urgent: ["parent"], parent: ["child", "project"] },
+        sections: { parent: "Parent section", child: "Child section" },
+        projects: { project: projectId },
+      },
+      [],
+      new Map([
+        [
+          projectId,
+          {
+            id: projectId,
+            environmentId: localEnvironmentId,
+            title: "Fixture project",
+            workspaceRoot: "/project",
+            defaultModelSelection: null,
+            projectIcon: { kind: "emoji", emoji: "📁" },
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    const markup = renderPriorityTree(tree);
+    expect(markup).toMatch(
+      /<section[^>]*aria-label="Fixture project"[^>]*><div[^>]*><h3[^>]*text-xs font-medium/,
+    );
+    const buttons = Array.from(
+      markup.matchAll(/<button\b[^>]*aria-expanded="true"[^>]*>(.*?)<\/button>/g),
+      ([, contents]) => contents,
+    );
+    expect(buttons.find((button) => button?.includes("Parent section"))).toMatch(
+      /^<span[^>]*>1<\/span><span[^>]*>Parent section<\/span><span[^>]*>0\/0<\/span><svg[^>]*lucide-chevron-down.*<\/svg>$/,
+    );
+    expect(buttons.find((button) => button?.includes("Child section"))).toMatch(
+      /^<span[^>]*>1\.1<\/span><span[^>]*>Child section<\/span><span[^>]*>0\/0<\/span><svg[^>]*lucide-chevron-down.*<\/svg>$/,
+    );
+    expect(buttons.find((button) => button?.includes("Fixture project"))).toMatch(
+      /^<svg[^>]*lucide-chevron-down.*?<\/svg><span[^>]*><span[^>]*>📁<\/span><\/span><span[^>]*>Fixture project<\/span>$/,
+    );
+  });
+
+  it("switches between active and completed threads without renumbering sections", () => {
+    const active = makePriorityThread("active");
+    const settled = makePriorityThread("settled");
+    const layout = {
+      ...emptyPriorityLayout,
+      children: {
+        important_urgent: ["a", "b"],
+        a: [priorityThreadKey(active)],
+        b: ["b1"],
+        b1: [priorityThreadKey(settled)],
+        important_not_urgent: ["c"],
+      },
+      sections: { a: "First topic", b: "Second topic", b1: "Research", c: "Other topic" },
+    };
+    const threads = [active, settled];
+    const projects = new Map();
+    const fullTree = buildPriorityTree(layout, threads, projects);
+    const settledKeys = new Set([
+      scopedThreadKey(scopeThreadRef(settled.environmentId, settled.id)),
+    ]);
+    const renderMode = (mode: PriorityViewMode) =>
+      renderPriorityTree(
+        buildPriorityTree(
+          layout,
+          priorityThreadsForMode(threads, settledKeys, mode),
+          projects,
+          fullTree.children,
+        ),
+        mode,
+      );
+
+    const activeMarkup = renderMode("active");
+    expect(activeMarkup).toContain(">0/1</span>");
+    expect(activeMarkup).toContain("active thread");
+    expect(activeMarkup).not.toContain("settled thread");
+    expect(activeMarkup).toContain("Add to priority list");
+
+    const settledMarkup = renderMode("settled");
+    expect(settledMarkup).toMatch(/>2<\/span><span[^>]*>Second topic<\/span><span[^>]*>1<\/span>/);
+    expect(settledMarkup).toMatch(/>2\.1<\/span><span[^>]*>Research<\/span><span[^>]*>1<\/span>/);
+    expect(settledMarkup).toContain("settled thread");
+    expect(settledMarkup).not.toMatch(/First topic|Other topic|active thread|Add to priority list/);
+
+    settledKeys.clear();
+    expect(renderMode("settled")).toContain("No completed threads");
+    expect(renderMode("active")).toContain("settled thread");
+  });
+
+  it("drops a leaf section into a top-level header, project or thread row", () => {
+    const thread = makePriorityThread("target");
+    const threadId = priorityThreadKey(thread);
+    const projectId = thread.projectId;
+    const tree = buildPriorityTree(
+      {
+        ...emptyPriorityLayout,
+        children: {
+          important_urgent: ["source", "parent", "branch"],
+          parent: ["project"],
+          project: [threadId],
+          branch: ["child"],
+        },
+        sections: { source: "Source", parent: "Parent", branch: "Branch", child: "Child" },
+        projects: { project: projectId },
+      },
+      [thread],
+      new Map([
+        [
+          projectId,
+          {
+            id: projectId,
+            environmentId: localEnvironmentId,
+            title: "Fixture project",
+            workspaceRoot: "/project",
+            defaultModelSelection: null,
+            projectIcon: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    const drop = (source: string, target: string, fraction: number) =>
+      priorityDropTarget(tree, tree.nodes.get(source)!, tree.nodes.get(target)!, fraction);
+    const intoParent = { parent: "parent", before: "project", line: "parent", edge: "into" };
+
+    expect(drop("source", "parent", 0.2)).toEqual(intoParent);
+    expect(drop("source", "project", 0.75)).toEqual(intoParent);
+    expect(drop("source", threadId, 0.1)).toEqual(intoParent);
+    expect(drop("source", "parent", 0.9)).toMatchObject({
+      parent: "important_urgent",
+      edge: "bottom",
+    });
+    expect(drop("source", "child", 0.5)).toBeNull();
+    expect(drop("branch", "parent", 0.5)).toBeNull();
+    expect(drop("branch", threadId, 0.5)).toBeNull();
+  });
+
+  it("appends a section to the full tree while preserving the completed tab's stored order", () => {
+    const group = "important_urgent";
+    const active = makePriorityThread("active");
+    const older = makePriorityThread("older");
+    const newer = makePriorityThread("newer");
+    const activeId = priorityThreadKey(active);
+    const olderId = priorityThreadKey(older);
+    const newerId = priorityThreadKey(newer);
+    const layout = {
+      ...emptyPriorityLayout,
+      children: { [group]: [olderId, activeId, newerId] },
+    };
+    const threads = [active, newer, older];
+    const settledKeys = new Set(
+      [newer, older].map((thread) =>
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      ),
+    );
+    const fullPriorityTree = buildPriorityTree(layout, threads, new Map());
+    const newLayout = positionPriorityNode(
+      { ...layout, sections: { section: "New" } },
+      fullPriorityTree,
+      "section",
+      { parent: group, before: null },
+    );
+    const completed = buildPriorityTree(
+      newLayout,
+      priorityThreadsForMode(threads, settledKeys, "settled"),
+      new Map(),
+    );
+    expect(newLayout.children[group]).toEqual([olderId, activeId, newerId, "section"]);
+    expect(completed.children.get(group)).toEqual([olderId, newerId, "section"]);
+  });
+
+  it("distinguishes an empty priority filter from an empty completed shelf", () => {
+    const tree = treeFor(emptyPriorityLayout);
+    expect(renderPriorityTree(tree, "settled")).toContain("No completed threads");
+    expect(renderPriorityTree(tree, "settled", 1)).not.toContain("No completed threads");
+    expect(
+      renderPriorityTree(
+        tree,
+        "settled",
+        0,
+        hidePriorityNode(tree, emptyPriorityVisibility, "important_urgent"),
+      ),
+    ).toContain("No completed threads");
+  });
+
+  const group = "important_urgent";
+  const member = makePriorityThread("member");
+  const memberId = priorityThreadKey(member);
+  const sectionLayout = {
+    ...emptyPriorityLayout,
+    sections: {
+      earlier: "Earlier",
+      parent: "Parent section",
+      child: "Child section",
+      empty: "Empty section",
+    },
+    children: { [group]: ["earlier", "parent"], parent: ["child", "empty"], child: [memberId] },
+  };
+  const sectionTree = buildPriorityTree(sectionLayout, [member], new Map());
+
+  it("omits the separator when the filter has no sections", () => {
+    const menu = renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(
+          Menu,
+          {},
+          createElement(PriorityFilterMenu, {
+            rows: [],
+            onToggle() {},
+            onOnly() {},
+            onReset() {},
+          }),
+        ),
+      ),
+    );
+    expect(menu).not.toContain('data-slot="menu-separator"');
+    expect(menu).toContain("Show all sections");
+    expect(menu).toContain('aria-disabled="true"');
+  });
+
+  it("renders the complete menu with original numbers and mixed ancestors while the list excludes the hidden subtree", () => {
+    const state = hidePriorityNode(sectionTree, emptyPriorityVisibility, "child");
+    const visibleTree = filterPriorityTreeByVisibility(sectionTree, state);
+    const actions = { onToggle() {}, onOnly() {}, onReset() {} };
+    const rows = priorityVisibilityRows(sectionTree, visibleTree);
+    const menu = renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(Menu, {}, createElement(PriorityFilterMenu, { ...actions, rows })),
+      ),
+    );
+    expect(menu).toContain('data-slot="menu-separator"');
+    expect(menu.match(/aria-checked="mixed"/g)).toHaveLength(2);
+    expect(menu).toContain('aria-checked="false"');
+    expect(menu).toContain('aria-checked="true"');
+    expect(menu).toMatch(/2\.1<.*Child section.*2\.2<.*Empty section/);
+    expect(menu.match(/>Only</g)).toHaveLength(rows.length);
+    expect(menu).toContain("Show all sections");
+    const view = renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(SidebarPriorityView, {
+          ...actions,
+          tree: sectionTree,
+          visibleTree,
+          mode: "active",
+          onModeChange() {},
+          settledCount: 0,
+        }),
+      ),
+    );
+    expect(view).toContain("Hidden sections: 1");
+    expect(view).toContain("Show all");
+    expect(renderPriorityTree(sectionTree, "active", 0, state)).not.toContain("Child section");
+  });
+
+  it("keeps the window reset available when only direct threads are filtered", () => {
+    const tree = buildPriorityTree(emptyPriorityLayout, [member], new Map());
+    const visibleTree = filterPriorityTreeByVisibility(tree, {
+      hiddenIds: [],
+      hiddenDirectParents: [group],
+    });
+    const markup = renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(SidebarPriorityView, {
+          tree,
+          visibleTree,
+          mode: "active",
+          settledCount: 0,
+          onModeChange() {},
+          onToggle() {},
+          onOnly() {},
+          onReset() {},
+        }),
+      ),
+    );
+    expect(markup).toContain("Window filter active");
+    expect(markup).toContain("Show all");
+    expect(markup).not.toContain("Hidden sections: 0");
+  });
+
+  it("offers a reset when all groups in either mode are hidden", () => {
+    const state = {
+      hiddenIds: sectionTree.groups.filter((id) => id !== "unset"),
+      hiddenDirectParents: [],
+    };
+    for (const mode of ["active", "settled"] as const) {
+      const markup = renderPriorityTree(sectionTree, mode, 1, state);
+      expect(markup).toContain("All sections are hidden in this window");
+      expect(markup).toContain("Show all sections");
+      expect(markup).not.toContain("No completed threads");
+    }
+  });
+
+  it("keeps section actions before visibility actions and excludes creation in Completed", () => {
+    const menu = (id: string, settled: boolean) => {
+      const node = sectionTree.nodes.get(id)!;
+      if (node.kind !== "group" && node.kind !== "section") throw new Error(id);
+      return prioritySectionMenu(node, settled, mSource);
+    };
+    expect(menu(group, true).map((item) => item.label)).toEqual([
+      "Show only this priority",
+      "Hide in this window",
+    ]);
+    expect(menu(group, false).map((item) => item.id)).toEqual(["create", "only", "hide"]);
+    expect(menu("parent", false).map((item) => item.id)).toEqual([
+      "toggle-completed",
+      "rename",
+      "remove",
+      "create",
+      "only",
+      "hide",
+    ]);
+    expect(menu("child", false).at(-2)).toMatchObject({
+      label: "Show only this section",
+      separatorBefore: true,
+    });
+    expect(menu("parent", true).map((item) => item.id)).toEqual([
+      "toggle-completed",
+      "rename",
+      "remove",
+      "only",
+      "hide",
+    ]);
+  });
+
+  it("decodes old saved layouts without dropping section names or positions", () => {
+    expect(Schema.decodeSync(priorityLayoutSchema)(sectionLayout)).toEqual(sectionLayout);
+  });
+
+  it("moves an entire section and its empty subsection into Completed with their original numbers", () => {
+    const completed = setPrioritySectionSettled(sectionLayout, sectionTree, "parent", true);
+    expect(completed.settledSections).toEqual(["parent", "child", "empty"]);
+    expect(priorityThreadNodes(sectionTree, "parent", [])).toEqual([member]);
+    const active = priorityTreeForMode(sectionTree, completed, "active");
+    expect(active.children.get(group)).toEqual(["earlier"]);
+    expect(priorityThreadNodes(active, group, [])).toEqual([]);
+
+    const markup = renderPriorityTree(
+      treeFor(sectionLayout),
+      "settled",
+      0,
+      emptyPriorityVisibility,
+      completed,
+    );
+    expect(markup).toMatch(/>2<\/span><span[^>]*>Parent section<\/span>/);
+    expect(markup).toMatch(/>2\.2<\/span><span[^>]*>Empty section<\/span><span[^>]*>0<\/span>/);
+    expect(markup).toContain('aria-label="Move section to in progress"');
+    expect(markup).not.toMatch(/Earlier|No completed threads/);
+  });
+
+  it("uses 13px at all three heading levels and keeps their weights and active shortcut", () => {
+    const markup = renderPriorityTree(sectionTree);
+    expect(markup).toMatch(
+      /<h3[^>]*data-sidebar-priority-heading="important_urgent"[^>]*text-\[13px\] leading-4 font-semibold/,
+    );
+    expect(markup).toMatch(/<h3[^>]*text-\[13px\] leading-4 font-semibold -me-0\.5/);
+    expect(markup).toMatch(/<h3[^>]*text-\[13px\] leading-4 font-medium/);
+    expect(markup).toContain('aria-label="Mark section as completed"');
+  });
+
+  it("adds space before the children of nonempty priority groups only", () => {
+    const markup = renderPriorityTree(sectionTree);
+    const containers = Array.from(
+      markup.matchAll(
+        /<div data-priority-row="([^"]+)"[^>]*><h3\b.*?<\/h3><\/div><div class="([^"]*)">/g,
+      ),
+      ([, id, classes]) => ({ id, classes: classes!.split(" ") }),
+    );
+    expect(containers.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["important_not_urgent", "parent"]),
+    );
+    expect(
+      containers.filter(({ classes }) => classes.includes("mt-1")).map(({ id }) => id),
+    ).toEqual([group]);
+  });
+
+  const unreadCompletion = {
+    latestRun: makeLatestRun(),
+    lastVisitedAt: "2026-03-09T10:01:00.000Z",
+  };
+  const running = {
+    status: "running",
+    activeRunId: null,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerName: "Codex",
+    lastError: null,
+    updatedAt: "2026-03-09T10:00:00.000Z",
+  } as const;
+
+  it.each([
+    ["working with an unread completion", { ...unreadCompletion, runtime: running }, 0],
+    [
+      "waiting on work with an unread completion",
+      { ...unreadCompletion, runtime: running, blockedOnThreadWait: true },
+      0,
+    ],
+    [
+      "preparing with an unread completion",
+      { ...unreadCompletion, runtime: { ...running, status: "preparing" } },
+      0,
+    ],
+    ["ready with an unread completion", unreadCompletion, 1],
+    ["ready without an unread completion", {}, 0],
+    ["awaiting approval", { hasPendingApprovals: true, runtime: running }, 1],
+    ["awaiting input", { hasPendingUserInput: true }, 1],
+    ["awaiting a reply to a guest", { pendingGuestMessageCount: 1 }, 1],
+  ] as const)("counts a section member %s", (_label, patch, count) => {
+    const tree = buildPriorityTree(sectionLayout, [{ ...member, ...patch }], new Map());
+    const markup = renderPriorityTree(tree);
+    expect(markup).toMatch(new RegExp(`<span class="ms-1\\.5 me-2\\.5 [^>]*>${count}/1</span>`));
+  });
+
+  it("marks a child independently and reveals its parent when that child is reopened", () => {
+    const childOnly = setPrioritySectionSettled(sectionLayout, sectionTree, "child", true);
+    expect(childOnly.settledSections).toEqual(["child"]);
+    expect(priorityTreeForMode(sectionTree, childOnly, "active").children.get("parent")).toEqual([
+      "empty",
+    ]);
+    expect(priorityTreeForMode(sectionTree, childOnly, "settled").children.get("parent")).toEqual([
+      "child",
+    ]);
+
+    const completed = setPrioritySectionSettled(sectionLayout, sectionTree, "parent", true);
+    const reopenedChild = setPrioritySectionSettled(completed, sectionTree, "child", false);
+    expect(reopenedChild.settledSections).toEqual(["empty"]);
+    const active = priorityTreeForMode(sectionTree, reopenedChild, "active");
+    expect(priorityThreadNodes(active, "parent", [])).toEqual([member]);
+    expect(
+      setPrioritySectionSettled(completed, sectionTree, "parent", false).settledSections,
+    ).toEqual([]);
+  });
+
+  it("keeps a section with a hidden completed child at the top level during drag and drop", () => {
+    const completed = setPrioritySectionSettled(sectionLayout, sectionTree, "child", true);
+    const bothChildrenHidden = setPrioritySectionSettled(completed, sectionTree, "empty", true);
+    const active = priorityTreeForMode(sectionTree, bothChildrenHidden, "active");
+    expect(active.children.get("parent")).toEqual([]);
+    expect(
+      priorityDropTarget(
+        sectionTree,
+        active.nodes.get("parent")!,
+        active.nodes.get("earlier")!,
+        0.5,
+      ),
+    ).toBeNull();
+  });
+
+  it("reopens a completed child and its parent after unsetting or placing an active thread", () => {
+    const completed = setPrioritySectionSettled(sectionLayout, sectionTree, "parent", true);
+    expect(reopenPriorityAncestors(completed, sectionTree, memberId).settledSections).toEqual([
+      "empty",
+    ]);
+    for (const id of [memberId, priorityThreadKey(makePriorityThread("new"))]) {
+      const placed = positionPriorityNode(
+        completed,
+        sectionTree,
+        id,
+        { parent: "empty", before: null },
+        { opensDestination: true },
+      );
+      expect(placed.settledSections).toEqual(["child"]);
+      expect(placed.children.empty).toContain(id);
+    }
+    expect(
+      positionPriorityNode(
+        { ...completed, sections: { ...completed.sections, newChild: "New subsection" } },
+        sectionTree,
+        "newChild",
+        { parent: "parent", before: null },
+        { opensDestination: true },
+      ).settledSections,
+    ).toEqual(["child", "empty"]);
+  });
+
+  it.each(["section", "project"] as const)(
+    "reopens the destination when a %s dragged from Completed has hidden active members",
+    (kind) => {
+      const active = makePriorityThread("hidden-active");
+      const settled = {
+        ...makePriorityThread("visible-settled"),
+        settledOverride: "settled" as const,
+      };
+      const activeId = priorityThreadKey(active);
+      const settledId = priorityThreadKey(settled);
+      const layout = {
+        ...sectionLayout,
+        sections: {
+          ...sectionLayout.sections,
+          ...(kind === "section" ? { source: "Source" } : {}),
+        },
+        projects: kind === "project" ? { source: member.projectId } : {},
+        children: {
+          ...sectionLayout.children,
+          [group]: ["earlier", "parent", "source"],
+          source: [activeId, settledId],
+        },
+        settledSections: ["parent", "child", "empty"],
+      };
+      const projects = new Map([
+        [
+          member.projectId,
+          {
+            id: member.projectId,
+            environmentId: localEnvironmentId,
+            title: "Fixture project",
+            workspaceRoot: "/project",
+            defaultModelSelection: null,
+            projectIcon: null,
+            scripts: [],
+            createdAt: member.createdAt,
+            updatedAt: member.updatedAt,
+          },
+        ],
+      ]);
+      const tree = buildPriorityTree(layout, [active, settled], projects);
+      const completed = priorityTreeForMode(
+        buildPriorityTree(layout, [settled], projects, tree.children),
+        layout,
+        "settled",
+      );
+      const source = completed.nodes.get("source")!;
+      expect(source.kind).toBe(kind);
+      expect(priorityThreadNodes(completed, source.id, [])).toEqual([settled]);
+      const destination = completed.nodes.get(kind === "section" ? "parent" : "empty")!;
+      const target = priorityDropTarget(tree, source, destination, 0.5)!;
+      const moved = positionPriorityNode(layout, tree, source.id, target, {
+        opensDestination: priorityNodeHasActiveContent(layout, tree, source.id),
+      });
+      expect(moved.settledSections).toEqual(kind === "section" ? ["child", "empty"] : ["child"]);
+      const activeTree = priorityTreeForMode(
+        buildPriorityTree(moved, [active], projects),
+        moved,
+        "active",
+      );
+      expect(priorityThreadNodes(activeTree, destination.id, [])).toEqual([active]);
+      expect(priorityNodeHasActiveContent(layout, tree, "empty")).toBe(false);
+    },
+  );
+
+  it("treats an unfinished empty subsection as active content", () => {
+    const layout = { ...sectionLayout, settledSections: ["parent", "child"] };
+    expect(priorityNodeHasActiveContent(layout, sectionTree, "parent")).toBe(true);
+  });
+
+  it.each([
+    ["new thread", undefined, member, true],
+    ["unsettled thread", { ...member, settledOverride: "settled" }, member, true],
+    ["unarchived thread", { ...member, archivedAt: member.createdAt }, member, true],
+    ["new priority", { ...member, source: { ...member.source, tags: [] } }, member, true],
+    ["unchanged priority", member, member, false],
+    ["still archived", undefined, { ...member, archivedAt: member.createdAt }, false],
+    ["still settled", undefined, { ...member, settledOverride: "settled" }, false],
+  ] as const)(
+    "recognizes %s when deciding whether to reopen its section",
+    (_label, before, after, expected) => {
+      const completed = setPrioritySectionSettled(sectionLayout, sectionTree, "parent", true);
+      const layout = isPriorityThreadArrival(before, after)
+        ? reopenPriorityAncestors(completed, sectionTree, memberId)
+        : completed;
+      expect(layout.settledSections).toEqual(expected ? ["empty"] : ["parent", "child", "empty"]);
+    },
+  );
+
+  it("removes only the deleted section's completion record and preserves promoted children", () => {
+    const completed = setPrioritySectionSettled(sectionLayout, sectionTree, "parent", true);
+    const node = sectionTree.nodes.get("parent")!;
+    if (node.kind !== "section") throw new Error("Expected a section");
+    const removed = removePrioritySection(completed, sectionTree, node);
+    expect(removed.settledSections).toEqual(["child", "empty"]);
+    expect(removed.children[group]).toEqual(["earlier", "child", "empty"]);
+  });
+
+  it("includes older settled threads below the shell cut when resolving undo scope", () => {
+    expect(prioritySectionSettledScopes(sectionLayout, sectionTree, "parent")).toEqual([
+      { environmentId: localEnvironmentId, projectIds: [member.projectId] },
+    ]);
+    expect(prioritySectionSettledScopes(sectionLayout, treeFor(sectionLayout), "parent")).toEqual([
+      { environmentId: localEnvironmentId, projectIds: null },
+    ]);
+  });
+
+  it.each([
+    {
+      label: "reorders a subsection relative to its sibling",
+      source: "child",
+      target: "sibling",
+      fraction: 0.9,
+      expected: { parent: "parent", before: null, line: "sibling", edge: "bottom" },
+    },
+    {
+      label: "rejects dropping a section on a thread inside itself",
+      source: "leaf",
+      target: "ownThread",
+      fraction: 0.5,
+      expected: null,
+    },
+    {
+      label: "rejects placing a section with children beside another subsection",
+      source: "branch",
+      target: "sibling",
+      fraction: 0.1,
+      expected: null,
+    },
+    {
+      label: "promotes a subsection into the destination group",
+      source: "child",
+      target: "important_not_urgent",
+      fraction: 0.5,
+      expected: {
+        parent: "important_not_urgent",
+        before: "destination",
+        line: "important_not_urgent",
+        edge: "into",
+      },
+    },
+  ])("$label", ({ source, target, fraction, expected }) => {
+    const thread = makePriorityThread("own");
+    const threadId = priorityThreadKey(thread);
+    const tree = buildPriorityTree(
+      {
+        ...emptyPriorityLayout,
+        children: {
+          important_urgent: ["branch", "leaf", "parent"],
+          important_not_urgent: ["destination"],
+          branch: ["branchChild"],
+          leaf: [threadId],
+          parent: ["child", "sibling"],
+        },
+        sections: {
+          branch: "Branch",
+          branchChild: "Branch child",
+          leaf: "Leaf",
+          parent: "Parent",
+          child: "Child",
+          sibling: "Sibling",
+          destination: "Destination",
+        },
+      },
+      [thread],
+      new Map(),
+    );
+    expect(
+      priorityDropTarget(
+        tree,
+        tree.nodes.get(source)!,
+        tree.nodes.get(target === "ownThread" ? threadId : target)!,
+        fraction,
+      ),
+    ).toEqual(expected);
+  });
+});
+
+function makePriorityThread(id: string) {
+  return presentThreadShell(localEnvironmentId, {
+    ...makeThreadFixture({ id: ThreadId.make(id), title: `${id} thread` }).source,
+    tags: ["priority:important_urgent"],
+  });
+}
+
+describe("sidebar thread row sizing", () => {
+  function renderRow(
+    variant: ComponentProps<typeof SidebarThreadRow>["variant"],
+    inPriorityGroup: boolean,
+    isRenaming = false,
+  ) {
+    const thread = makePriorityThread("sample");
+    const noop = () => {};
+    const props = {
+      thread,
+      inPriorityGroup,
+      variant,
+      layout: DEFAULT_SIDEBAR_ROW_LAYOUT,
+      variantAction: "settle",
+      settlementSupported: false,
+      snoozeSupported: false,
+      pinningSupported: false,
+      multiplePullRequestsSupported: false,
+      isPinned: false,
+      dropVerb: null,
+      dragOverPinned: false,
+      sweepAction: null,
+      snoozedUntil: null,
+      projectIconFallbacks: undefined,
+      wokeAt: null,
+      isActive: false,
+      isRouteThread: false,
+      readOpensPullRequestsInRightPanel: () => false,
+      jumpLabel: null,
+      environmentLabel: null,
+      environmentMachine: "laptop",
+      project: null,
+      projectDisplayName: null,
+      providerEntryByInstanceId: new Map(),
+      timestampFormat: "locale",
+      onThreadClick: noop,
+      onThreadActivate: noop,
+      onStartRename: noop,
+      onRenameTitleChange: noop,
+      onCommitRename: noop,
+      onCancelRename: noop,
+      renamingTitle: thread.title,
+      onContextMenu: noop,
+      onSettle: noop,
+      onActionSweepStart: noop,
+      onUnsettle: noop,
+      onSnooze: noop,
+      onUnsnooze: noop,
+      onUnpin: noop,
+      onAcknowledgeWoke: noop,
+      preview: true,
+    } satisfies Omit<ComponentProps<typeof SidebarThreadRow>, "isRenaming">;
+    return renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(SidebarThreadRow, { ...props, isRenaming }),
+      ),
+    );
+  }
+
+  it.each([
+    { inPriorityGroup: true, fontSize: "text-[13px]" },
+    { inPriorityGroup: false, fontSize: "text-sm" },
+  ])("uses $fontSize for the title and rename input", ({ inPriorityGroup, fontSize }) => {
+    const titleClasses = renderRow("card", inPriorityGroup).match(
+      /<span class="([^"]*)"[^>]*>sample thread<\/span>/,
+    )?.[1];
+    const renameClasses = renderRow("card", inPriorityGroup, true).match(
+      /<input[^>]*aria-label="Thread title"[^>]*class="([^"]*)"/,
+    )?.[1];
+    const titleSizeClasses = ["text-[13px]", "text-sm"];
+    for (const classes of [titleClasses, renameClasses]) {
+      expect(
+        classes?.split(" ").filter((className) => titleSizeClasses.includes(className)),
+      ).toEqual([fontSize]);
+    }
+  });
+
+  it.each([
+    { variant: "folder", inPriorityGroup: true, height: "h-7" },
+    { variant: "folder", inPriorityGroup: false, height: "h-9" },
+    { variant: "slim", inPriorityGroup: true, height: "h-7" },
+    { variant: "slim", inPriorityGroup: false, height: "h-9" },
+  ] as const)("uses $height for $variant rows (priority: $inPriorityGroup)", (testCase) => {
+    const { variant, inPriorityGroup, height } = testCase;
+    const row = renderRow(variant, inPriorityGroup).match(
+      new RegExp(`<div\\b[^>]*data-testid="sidebar-row-${variant}"[^>]*>`),
+    )?.[0];
+    const classes = row?.match(/\bclass="([^"]*)"/)?.[1]?.split(" ");
+    expect(classes?.filter((className) => className === "h-7" || className === "h-9")).toEqual([
+      height,
+    ]);
+  });
+});
 
 describe("deleteSelectedThreadEntries", () => {
   const entries = [{ threadKey: "one" }, { threadKey: "two" }, { threadKey: "three" }] as const;
