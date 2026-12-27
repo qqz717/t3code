@@ -1,3 +1,4 @@
+import { mainWindowScope, mainWindowId, sectionKey } from "../mainWindowIdentity";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -479,6 +480,12 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
+// Keep section definitions shared. Only their presentation belongs to a window.
+function useWindowSection(key: string) {
+  const [initial] = useState(() => readLocalStorageValue(key, false, Schema.Boolean));
+  return useLocalStorage(sectionKey(key), initial, Schema.Boolean);
+}
+
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -664,20 +671,14 @@ function useSidebarThreads(input: {
   );
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
-  const [settledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
+  const [settledShelfExpanded, setSettledShelfExpanded] = useWindowSection(
     SETTLED_SHELF_EXPANDED_KEY,
-    false,
-    Schema.Boolean,
   );
-  const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useLocalStorage(
+  const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useWindowSection(
     SNOOZED_SHELF_EXPANDED_KEY,
-    false,
-    Schema.Boolean,
   );
-  const [workingShelfExpanded, setWorkingShelfExpanded] = useLocalStorage(
+  const [workingShelfExpanded, setWorkingShelfExpanded] = useWindowSection(
     WORKING_SHELF_EXPANDED_KEY,
-    false,
-    Schema.Boolean,
   );
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
@@ -1209,12 +1210,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
-  const [priorityViewOpen, setPriorityViewOpen] = useLocalStorage(
+  const [priorityViewOpen, setPriorityViewOpen] = useWindowSection(
     "t3code:sidebar-priority-view:v1",
-    false,
-    Schema.Boolean,
   );
-  const filterScope = isElectron ? "desktop-main" : undefined;
+  const filterScope = isElectron ? mainWindowScope("desktop-main") : undefined;
   const [priorityVisibility, setPriorityVisibility] = useState(() =>
     readPriorityVisibility(filterScope),
   );
@@ -1233,6 +1232,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     emptyPriorityLayout,
     priorityLayoutSchema,
   );
+  const [windowCollapsed, setWindowCollapsed] = useLocalStorage(
+    sectionKey("t3code:sidebar-collapsed:v1"),
+    priorityLayout.collapsed,
+    Schema.Array(Schema.String),
+  );
+  const collapsed = mainWindowId() === "main" ? priorityLayout.collapsed : windowCollapsed;
+  const setCollapsed = (update: (items: readonly string[]) => readonly string[]) => {
+    if (mainWindowId() === "main") {
+      setPriorityLayout((layout) => ({ ...layout, collapsed: update(layout.collapsed) }));
+    } else {
+      setWindowCollapsed(update);
+    }
+  };
   const setThreadPriority = useUpdateSidebarPriority();
   const priorityDropPending = useRef(false);
   const prioritySectionPending = useRef(false);
@@ -1742,9 +1754,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const visibleThreadByKey = visiblePriorityTree
     ? new Map(
         visiblePriorityTree.groups
-          .flatMap((bucket) =>
-            priorityThreadNodes(visiblePriorityTree, bucket, priorityLayout.collapsed),
-          )
+          .flatMap((bucket) => priorityThreadNodes(visiblePriorityTree, bucket, collapsed))
           .map((thread) => [threadShellKey(thread), thread] as const),
       )
     : threadByKey;
@@ -1771,12 +1781,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   });
   const togglePriorityNode = (id: string) =>
-    setPriorityLayout((layout) => ({
-      ...layout,
-      collapsed: layout.collapsed.includes(id)
-        ? layout.collapsed.filter((item) => item !== id)
-        : [...layout.collapsed, id],
-    }));
+    setCollapsed((items) =>
+      items.includes(id) ? items.filter((item) => item !== id) : [...items, id],
+    );
   const dropPriorityNode = async (source: PriorityNode, target: PriorityDrop) => {
     if (!fullPriorityTree || priorityDropPending.current) return;
     const bucket =
@@ -1805,6 +1812,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     item: { thread: ScopedThreadRef } | { project: ScopedProjectRef },
   ) => {
     revealDestination(destination.id, destination.bucket);
+    setCollapsed((items) => items.filter((id) => id !== destination.id));
     setPriorityLayout((layout) => {
       const tree = buildPriorityTree(layout, searchableThreads, projectByKey);
       const parent = tree.nodes.get(destination.id) ?? tree.nodes.get(destination.bucket)!;
@@ -2156,7 +2164,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           fullPriorityTree ?? buildPriorityTree(priorityLayout, searchableThreads, projectByKey);
         setPriorityVisibility((state) => showPriorityNode(tree, state, priority));
       }
-      if (priorityLayout.collapsed.includes(priority)) togglePriorityNode(priority);
+      if (collapsed.includes(priority)) togglePriorityNode(priority);
     });
 
     const content = sidebarContentRef.current;
@@ -4695,7 +4703,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   layoutTree={fullPriorityTree}
                   mode={priorityMode}
                   settledCount={settledCount}
-                  collapsed={priorityLayout.collapsed}
+                  collapsed={collapsed}
                   hasUnfilteredGroups={priorityTree.groups.length > 0}
                   onHide={(id) => togglePriorityVisibility(id, false)}
                   onOnly={onlyPriority}

@@ -1,3 +1,4 @@
+import { mainWindowId } from "../mainWindowIdentity";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
 import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
@@ -233,7 +234,7 @@ function RootRouteBranch() {
   const appShell = (
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <WindowReloadBoundary windowId="main">
+      <WindowReloadBoundary windowId={mainWindowId()}>
         <AppSidebarLayout showSidebar={!isWelcome}>
           <Outlet />
         </AppSidebarLayout>

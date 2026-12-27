@@ -1,3 +1,4 @@
+import { mainWindowScope } from "./mainWindowIdentity";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -206,7 +207,7 @@ export function startPopoutSession(
     preferences?: WindowPreferences,
   ) => void | Promise<void>,
 ) {
-  const key = `t3:thread-windows:v1:${primaryId}`;
+  const key = mainWindowScope(`t3:thread-windows:v1:${primaryId}`);
   // Until a window appears in the store, its saved row is authoritative, including
   // after a denied or failed open. A successful restore updates the same stable id.
   const rows = readSession(key);

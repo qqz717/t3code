@@ -6,7 +6,7 @@ Use **Reload** or `⌘⌥⇧R` for a [single-window refresh](../../docs/user/thr
 
 1. Review, build and verify the helper locally using the steps below. The desktop app does not build, install or start it.
 2. Install it separately and grant Accessibility access only if you trust the build.
-3. In the macOS desktop app, enable **Settings → Labs → Window IDs in titles**. It is off by default. A main window shows `[T3W:main]`, and each secondary window shows its own random ID. These IDs remain visible while sharing your screen, including in Broadcast mode.
+3. In the macOS desktop app, enable **Settings → Labs → Window IDs in titles**. It is off by default. Single-window hosts show `[T3W:main]`. Hosts with per-window name persistence use a random ID for each main window. Pop-outs have their own random IDs. These IDs remain visible while sharing your screen, including in Broadcast mode.
 
 Turn the switch off to remove the suffixes from open windows. To stop the helper itself and prevent automatic startup, follow **Installation and control** below. Turning off title IDs leaves the helper process and its existing state in place.
 

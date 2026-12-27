@@ -153,6 +153,8 @@ Choose **Reload** or press `⌘⌥⇧R` (`Meta+Alt+Shift+R`) in the window you w
 
 Each window remembers its priority filters and **In progress** or **Completed** tab. Pop-outs also remember their selected thread, expanded project and sidebar visibility. Search text is temporary. Browser tabs keep their own filters for the session.
 
+On macOS hosts that support multiple main windows and persist their native names, enabling window IDs lets each main window restore its own filters, collapsed sections, last route and pop-outs. After enabling the option, reopen the desktop app to assign independent IDs to existing main windows. The host saves the visible label (which can include the thread and project title) and ID in its local window settings. The first window to claim the old shared settings inherits them. Other windows start with separate filters. Section names and order remain shared. The helper cannot track custom names too long to fit the ID or names containing the reserved `[T3W:` marker. Disabling title IDs removes the marker and prevents matching those windows across application restarts.
+
 Launching the desktop app without a link resumes the last main thread or draft. A link takes precedence. Open pop-outs restore separately, including their size and position when the display is available and the system allows it. Restoration needs local storage. A blocked window can be retried on the next launch.
 
 If you use the system close button and then quit, the window may reopen. The app can’t tell that close from a shutdown until you click or press a key in a remaining window, or explicitly return a thread to the main window. Waiting alone doesn’t confirm the close.

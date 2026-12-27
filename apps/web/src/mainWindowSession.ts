@@ -1,3 +1,4 @@
+import { mainWindowScope } from "./mainWindowIdentity";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { AppRouter } from "./router";
 import type { DraftId } from "./composerDraftStore";
@@ -17,7 +18,7 @@ export function trackDesktopLaunch(router: AppRouter) {
   });
 }
 
-const storageKey = (primaryId: string) => "t3:main-window-thread:v1:" + primaryId;
+const storageKey = (primaryId: string) => mainWindowScope("t3:main-window-thread:v1:" + primaryId);
 
 export function rememberMainThread(primaryId: string, target: ThreadRouteTarget) {
   try {

@@ -1,3 +1,5 @@
+import { isWindowUuid, mainWindowId, syncNativeTitle } from "./mainWindowIdentity";
+export { isWindowUuid } from "./mainWindowIdentity";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as Schema from "effect/Schema";
 import {
@@ -15,13 +17,6 @@ export function useWindowTitleIds() {
 const markers = new WeakMap<Window, string>();
 const macDesktop = () => window.desktopBridge !== undefined && isMacPlatform(navigator.platform);
 
-export function isWindowUuid(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
-  );
-}
-
 export function desktopTitle(title: string, id?: string) {
   // Project, thread and guest titles can be supplied by another machine.
   const text =
@@ -35,13 +30,15 @@ export function desktopTitle(title: string, id?: string) {
 export function writeWindowTitle(view: Window, text: string) {
   const title = macDesktop() ? desktopTitle(text, markers.get(view)) : text;
   if (view.document.title !== title) view.document.title = title;
+  if (view === window && markers.has(view)) syncNativeTitle(desktopTitle(text));
 }
 
 // Only advertise the shortcut while its listener is installed and the user has opted in.
 export function registerWindowTitle(view: Window, id: string) {
-  if (!macDesktop() || (view === window ? id !== "main" : !isWindowUuid(id))) return;
+  if (!macDesktop() || (view === window ? id !== mainWindowId() : !isWindowUuid(id))) return;
   const clear = () => {
     if (!markers.delete(view) || view.closed) return;
+    if (view === window) syncNativeTitle(null);
     const suffix = ` [T3W:${id}]`;
     const title = view.document.title;
     if (title.endsWith(suffix)) view.document.title = title.slice(0, -suffix.length);
