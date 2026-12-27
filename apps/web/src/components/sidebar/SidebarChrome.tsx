@@ -26,6 +26,7 @@ import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
+import { NewThreadWindowButton } from "../NewThreadWindowButton";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -93,6 +94,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
               <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
+              <NewThreadWindowButton onBackdrop={backdropVariant !== null} />
             </div>
           ) : null}
         </div>
@@ -129,7 +131,7 @@ export function SidebarBrandWidthProbe({
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
         <SidebarBrandMark onBackdrop={false} />
-        {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
+        {isElectron ? <div className="w-[calc(3*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>
   );

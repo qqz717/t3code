@@ -34,7 +34,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Neues Fenster",
+    "b6214bb1990ede65": "Im Hauptfenster",
+    "80eed7b5a6b63a7f": "In einem anderen Fenster",
+    "674a06a6b0479a5a": "Seitenleiste umschalten"
   },
   "en": {
     "78596bc4b6e80ca6": "Group by priority",
@@ -71,7 +75,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "New window",
+    "b6214bb1990ede65": "In the main window",
+    "80eed7b5a6b63a7f": "In another window",
+    "674a06a6b0479a5a": "Toggle sidebar"
   },
   "es": {
     "78596bc4b6e80ca6": "Agrupar por prioridad",
@@ -108,7 +116,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Nueva ventana",
+    "b6214bb1990ede65": "En la ventana principal",
+    "80eed7b5a6b63a7f": "En otra ventana",
+    "674a06a6b0479a5a": "Alternar barra lateral"
   },
   "fr": {
     "78596bc4b6e80ca6": "Grouper par priorité",
@@ -145,7 +157,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Nouvelle fenêtre",
+    "b6214bb1990ede65": "Dans la fenêtre principale",
+    "80eed7b5a6b63a7f": "Dans une autre fenêtre",
+    "674a06a6b0479a5a": "Afficher ou masquer la barre latérale"
   },
   "ja": {
     "78596bc4b6e80ca6": "優先度でグループ化",
@@ -183,7 +199,11 @@
         "count"
       ],
       " 件"
-    ]
+    ],
+    "957eba58a87e9277": "新しいウィンドウ",
+    "b6214bb1990ede65": "メインウィンドウで表示中",
+    "80eed7b5a6b63a7f": "別のウィンドウで表示中",
+    "674a06a6b0479a5a": "サイドバーの表示を切り替え"
   },
   "ko": {
     "78596bc4b6e80ca6": "우선순위별로 그룹화",
@@ -221,7 +241,11 @@
         "count"
       ],
       "개"
-    ]
+    ],
+    "957eba58a87e9277": "새 창",
+    "b6214bb1990ede65": "기본 창에서 열림",
+    "80eed7b5a6b63a7f": "다른 창에서 열림",
+    "674a06a6b0479a5a": "사이드바 전환"
   },
   "pl": {
     "78596bc4b6e80ca6": "Grupuj według priorytetu",
@@ -258,7 +282,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Nowe okno",
+    "b6214bb1990ede65": "W głównym oknie",
+    "80eed7b5a6b63a7f": "W innym oknie",
+    "674a06a6b0479a5a": "Przełącz pasek boczny"
   },
   "pt-BR": {
     "78596bc4b6e80ca6": "Agrupar por prioridade",
@@ -295,7 +323,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Nova janela",
+    "b6214bb1990ede65": "Na janela principal",
+    "80eed7b5a6b63a7f": "Em outra janela",
+    "674a06a6b0479a5a": "Alternar barra lateral"
   },
   "ru": {
     "78596bc4b6e80ca6": "Группировать по приоритету",
@@ -332,7 +364,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Новое окно",
+    "b6214bb1990ede65": "В главном окне",
+    "80eed7b5a6b63a7f": "В другом окне",
+    "674a06a6b0479a5a": "Показать или скрыть боковую панель"
   },
   "sv": {
     "78596bc4b6e80ca6": "Gruppera efter prioritet",
@@ -369,7 +405,11 @@
       [
         "count"
       ]
-    ]
+    ],
+    "957eba58a87e9277": "Nytt fönster",
+    "b6214bb1990ede65": "I huvudfönstret",
+    "80eed7b5a6b63a7f": "I ett annat fönster",
+    "674a06a6b0479a5a": "Visa eller dölj sidofältet"
   },
   "zh": {
     "78596bc4b6e80ca6": "按优先级分组",
@@ -407,6 +447,10 @@
         "count"
       ],
       " 个区"
-    ]
+    ],
+    "957eba58a87e9277": "新建窗口",
+    "b6214bb1990ede65": "已在主窗口打开",
+    "80eed7b5a6b63a7f": "已在其他窗口打开",
+    "674a06a6b0479a5a": "切换侧栏"
   }
 }

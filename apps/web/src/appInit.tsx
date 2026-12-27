@@ -270,7 +270,7 @@ function startThreadOverlayRetention(router: AppRouter): void {
   };
   router.subscribe("onResolved", retain);
   useThreadPopoutStore.subscribe((next, previous) => {
-    if (next.popouts.length >= previous.popouts.length) return;
+    if (next.popouts === previous.popouts || next.popouts.length > previous.popouts.length) return;
     for (const popout of previous.popouts) {
       if (!next.popouts.includes(popout)) dismissChatOverlays(popout.key);
     }

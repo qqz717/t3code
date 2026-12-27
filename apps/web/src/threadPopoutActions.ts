@@ -6,9 +6,10 @@ import { toastManager } from "./components/ui/toast";
 import { useOwnerWindow } from "./lib/ownerWindow";
 import { closeThreadPopout, openThreadPopout, useThreadPopoutStore } from "./threadPopoutStore";
 import { buildThreadRouteParams } from "./threadRoutes";
+import type { PopoutBounds } from "./threadPopoutSession";
 
 /** Opens the thread in its own window. A failure leaves the thread where it is and says so. */
-export function popOutThread(threadRef: ScopedThreadRef, m: M): void {
+export function popOutThread(threadRef: ScopedThreadRef | null, m: M, bounds?: PopoutBounds): void {
   const reportFailure = (error?: unknown) => {
     toastManager.add({
       type: "error",
@@ -16,9 +17,12 @@ export function popOutThread(threadRef: ScopedThreadRef, m: M): void {
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   };
-  void openThreadPopout(threadRef, () => import("./components/threadPopoutChat")).then((opened) => {
-    if (!opened) reportFailure();
-  }, reportFailure);
+  void openThreadPopout(threadRef, () => import("./components/threadPopoutChat"), bounds).then(
+    (opened) => {
+      if (!opened) reportFailure();
+    },
+    reportFailure,
+  );
 }
 
 /**
@@ -32,7 +36,7 @@ export function useReturnToMainWindow(): (() => void) | null {
   const threadRef = useThreadPopoutStore(
     (state) => state.popouts.find((popout) => popout.window === view)?.threadRef,
   );
-  if (threadRef === undefined) return null;
+  if (!threadRef) return null;
   return () => {
     closeThreadPopout(threadRef);
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
