@@ -4,22 +4,44 @@ import { threadLinkMatcher } from "@t3tools/client-runtime/thread-link-picker";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, FolderIcon, PanelLeftIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { cn } from "../lib/utils";
-import { useDelegatedUnderParent, useQuietThreadShells } from "../state/entities";
+import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useThreadSearch } from "../state/queries";
 import { textDirection } from "../textDirection";
-import { selectPopoutThread, useThreadPopoutStore, type ThreadPopout } from "../threadPopoutStore";
+import {
+  selectPopoutThread,
+  setWindowPreferences,
+  useThreadPopoutStore,
+  type ThreadPopout,
+} from "../threadPopoutStore";
 import { useUiStateStore } from "../uiStateStore";
 import { NewThreadWindowButton } from "./NewThreadWindowButton";
 import { groupSidebarThreadsByProject } from "./Sidebar.logic";
-import { SidebarPriorityBadge } from "./sidebar/SidebarPriorityView";
+import {
+  buildPriorityTree,
+  emptyPriorityLayout,
+  priorityLayoutKey,
+  priorityLayoutSchema,
+  priorityThreadKey,
+} from "./sidebar/priorityLayout";
+import {
+  emptyPriorityVisibility,
+  filterPriorityTreeByVisibility,
+  hidePriorityNode,
+  priorityVisibilityRows,
+  showOnlyPriorityNode,
+  showPriorityNode,
+} from "./sidebar/priorityVisibility";
+import { PriorityFilterMenu, SidebarPriorityBadge } from "./sidebar/SidebarPriorityView";
 import { priorityOf } from "./sidebar/sidebarPriority";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
 
 function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: () => void }) {
   const gt = useGT();
@@ -37,10 +59,23 @@ function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: (
   const threads = filterVisibleThreadListThreads(shells, { delegatedUnderParent })
     .filter((thread) => thread.deletedAt == null)
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const [layout] = useLocalStorage(priorityLayoutKey, emptyPriorityLayout, priorityLayoutSchema);
+  const projects = useProjects();
+  const tree = buildPriorityTree(
+    layout,
+    threads,
+    new Map(
+      projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
+    ),
+  );
+  const { visibility } = popout.preferences;
+  const visible = filterPriorityTreeByVisibility(tree, visibility);
+  const apply = (next: typeof visibility) =>
+    setWindowPreferences(popout.window, { visibility: next });
   const matches = threadLinkMatcher(query);
   const folders = groupSidebarThreadsByProject(
     groups.filter((group) => !group.archived),
-    threads,
+    threads.filter((thread) => visible.nodes.has(priorityThreadKey(thread))),
     () => false,
   )
     .map(({ group, threads }) => ({
@@ -59,7 +94,29 @@ function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: (
   const placeholder = gt`Search threads or projects...`;
   return (
     <>
-      <div className="px-2 pb-2">
+      <div className="flex items-center gap-1 px-2 pb-2">
+        <Menu>
+          <MenuTrigger
+            aria-label={gt`Filter`}
+            render={<Button size="xs" variant={visible === tree ? "ghost" : "secondary"} />}
+          >
+            {gt`Filter`}
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <PriorityFilterMenu
+              rows={priorityVisibilityRows(tree, visible)}
+              onToggle={(id, show) =>
+                apply(
+                  show
+                    ? showPriorityNode(tree, visibility, id)
+                    : hidePriorityNode(tree, visibility, id),
+                )
+              }
+              onOnly={(id) => apply(showOnlyPriorityNode(tree, id))}
+              onReset={() => apply(emptyPriorityVisibility)}
+            />
+          </MenuPopup>
+        </Menu>
         <Input
           type="search"
           size="compact"
@@ -166,7 +223,7 @@ export function ThreadWindowLayout({
 }) {
   const gt = useGT();
   const narrow = useMediaQuery("(max-width: 760px)");
-  const [collapsed, setCollapsed] = useState(false);
+  const { collapsed } = popout.preferences;
   const [drawer, setDrawer] = useState(false);
   const empty = popout.threadRef === null;
   const open = empty || (narrow ? drawer : !collapsed);
@@ -177,7 +234,9 @@ export function ThreadWindowLayout({
       aria-label={gt`Toggle sidebar`}
       aria-expanded={open}
       className="[-webkit-app-region:no-drag]"
-      onClick={() => (narrow ? setDrawer(!drawer) : setCollapsed(!collapsed))}
+      onClick={() =>
+        narrow ? setDrawer(!drawer) : setWindowPreferences(popout.window, { collapsed: !collapsed })
+      }
     >
       <PanelLeftIcon className="size-4" />
     </Button>

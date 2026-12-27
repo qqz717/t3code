@@ -7,13 +7,19 @@ import { create } from "zustand";
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 import { trackPenPresses } from "./lib/pressPointer";
-import { restoreWindowBounds, type PopoutBounds } from "./threadPopoutSession";
+import { emptyPriorityVisibility } from "./components/sidebar/priorityVisibility";
+import {
+  restoreWindowBounds,
+  type PopoutBounds,
+  type WindowPreferences,
+} from "./threadPopoutSession";
 
 export interface ThreadPopout {
   /** The current scoped thread key, or a private key without a colon for an empty window. */
   readonly key: string;
   /** The window's name, which is how the desktop app finds it. */
   readonly name: string;
+  readonly preferences: WindowPreferences;
   readonly threadRef: ScopedThreadRef | null;
   readonly window: Window;
   /** Where React draws the chat. */
@@ -270,6 +276,7 @@ export async function openThreadPopout(
   // here makes Rolldown move the main page's modules into extra eagerly loaded chunks.
   loadChat: () => Promise<typeof import("./components/threadPopoutChat")>,
   bounds?: PopoutBounds,
+  preferences?: WindowPreferences,
 ): Promise<boolean> {
   if (threadRef && revealThreadPopout(threadRef)) return true;
   const serial = ++openedPopouts;
@@ -318,6 +325,11 @@ export async function openThreadPopout(
     // The chat's file icons point at a sprite, which they find only in their own document.
     ready[0].ensurePierreIconSprite(child.document);
     const popout: ThreadPopout = {
+      preferences: preferences ?? {
+        id: crypto.randomUUID(),
+        visibility: emptyPriorityVisibility,
+        collapsed: false,
+      },
       key,
       name,
       threadRef,
@@ -350,6 +362,17 @@ export async function openThreadPopout(
     opening.delete(key);
     cancelPendingOpens.delete(cancel);
   }
+}
+
+export function setWindowPreferences(
+  view: Window,
+  patch: Partial<Pick<WindowPreferences, "visibility" | "collapsed">>,
+) {
+  useThreadPopoutStore.setState((state) => ({
+    popouts: state.popouts.map((entry) =>
+      entry.window === view ? { ...entry, preferences: { ...entry.preferences, ...patch } } : entry,
+    ),
+  }));
 }
 
 /** Switch in place. A thread that already has an editor stays in its current window. */

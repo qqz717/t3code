@@ -56,6 +56,31 @@ it("switches between ten selections in a new window while the main route and dra
       expect(app.router.state.location.pathname).toBe(path);
       expect(useThreadPopoutStore.getState().popouts).toHaveLength(1);
     }
+    const reload = (doc: Document) =>
+      doc.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')!;
+    const before = reload(doc);
+    const mainAnswer = page.getByText(`Answer 0 for ${main.id}.`).element();
+    before.click();
+    await vi.waitFor(() => expect(before.isConnected).toBe(false));
+    await vi.waitFor(() => expect(doc.body.innerText).toContain(`Answer 0 for ${second.id}.`));
+    expect(mainAnswer.isConnected).toBe(true);
+    expect(child.closed).toBe(false);
+    expect(useThreadPopoutStore.getState().popouts[0]?.window).toBe(child);
+    const secondView = reload(doc);
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        code: "KeyR",
+        metaKey: true,
+        altKey: true,
+        shiftKey: true,
+        cancelable: true,
+      }),
+    );
+    await vi.waitFor(() => expect(mainAnswer.isConnected).toBe(false));
+    await expect.element(page.getByText(`Answer 0 for ${main.id}.`)).toBeVisible();
+    expect(secondView.isConnected).toBe(true);
+    expect(child.closed).toBe(false);
+    expect(doc.body.innerText).toContain(`Answer 0 for ${second.id}.`);
     expect(readComposerDraftPrompt(mainRef)).toBe("main draft");
     expect(readComposerDraftPrompt(ref)).toBe("inspection draft");
     expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");

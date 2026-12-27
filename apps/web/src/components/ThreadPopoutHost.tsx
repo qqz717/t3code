@@ -27,8 +27,10 @@ import {
   popoutVisibility,
   startPopoutSession,
   type PopoutBounds,
+  type WindowPreferences,
 } from "../threadPopoutSession";
 import { ThreadWindowLayout } from "./ThreadWindowSidebar";
+import { WindowReloadBoundary } from "./WindowReload";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import {
@@ -220,18 +222,20 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
           <PortalContainerContext value={popout.popups}>
             <ConfirmDialogHost />
             <SharedTooltipProvider>
-              <ThreadWindowLayout popout={popout}>
-                {threadRef && !conceal ? (
-                  <ComposerHandleContext value={composerRef}>
-                    <ChatView
-                      key={popout.key}
-                      environmentId={threadRef.environmentId}
-                      threadId={threadRef.threadId}
-                      routeKind="server"
-                    />
-                  </ComposerHandleContext>
-                ) : null}
-              </ThreadWindowLayout>
+              <WindowReloadBoundary>
+                <ThreadWindowLayout popout={popout}>
+                  {threadRef && !conceal ? (
+                    <ComposerHandleContext value={composerRef}>
+                      <ChatView
+                        key={popout.key}
+                        environmentId={threadRef.environmentId}
+                        threadId={threadRef.threadId}
+                        routeKind="server"
+                      />
+                    </ComposerHandleContext>
+                  ) : null}
+                </ThreadWindowLayout>
+              </WindowReloadBoundary>
             </SharedTooltipProvider>
           </PortalContainerContext>
         </OwnerWindowContext>
@@ -249,10 +253,12 @@ export function ThreadPopoutHost() {
   const router = useRouter();
   const messages = useMessages();
   useNewWindowShortcut(window);
-  const restore = useEffectEvent((ref: ScopedThreadRef | null, bounds?: PopoutBounds) => {
-    const inMain = ref && isThreadRoutePathname(router.state.location.pathname, ref);
-    popOutThread(inMain ? null : ref, messages, bounds);
-  });
+  const restore = useEffectEvent(
+    (ref: ScopedThreadRef | null, bounds?: PopoutBounds, preferences?: WindowPreferences) => {
+      const inMain = ref && isThreadRoutePathname(router.state.location.pathname, ref);
+      popOutThread(inMain ? null : ref, messages, bounds, preferences);
+    },
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host
   useEffect(() => closeAllThreadPopouts, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore and track the native window layout for this primary environment

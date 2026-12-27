@@ -14,18 +14,30 @@ export const emptyPriorityVisibility: PriorityVisibilityState = {
   hiddenDirectParents: [],
 };
 
-export function readPriorityVisibility(): PriorityVisibilityState {
+export function decodeWindowVisibility(raw: unknown): PriorityVisibilityState {
   try {
-    const raw = window.sessionStorage.getItem(visibilityKey);
+    return decodeVisibility(raw);
+  } catch {
+    return emptyPriorityVisibility;
+  }
+}
+
+export function readPriorityVisibility(scope?: string): PriorityVisibilityState {
+  try {
+    const raw = scope
+      ? (window.localStorage.getItem(visibilityKey + ":" + scope) ??
+        window.sessionStorage.getItem(visibilityKey))
+      : window.sessionStorage.getItem(visibilityKey);
     return raw === null ? emptyPriorityVisibility : decodeVisibility(JSON.parse(raw));
   } catch {
     return emptyPriorityVisibility;
   }
 }
 
-export function writePriorityVisibility(state: PriorityVisibilityState) {
+export function writePriorityVisibility(state: PriorityVisibilityState, scope?: string) {
   try {
-    window.sessionStorage.setItem(visibilityKey, JSON.stringify(state));
+    if (scope) window.localStorage.setItem(visibilityKey + ":" + scope, JSON.stringify(state));
+    else window.sessionStorage.setItem(visibilityKey, JSON.stringify(state));
   } catch {
     // The in-memory filter still works when the window denies storage.
   }

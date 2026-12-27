@@ -1212,9 +1212,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     false,
     Schema.Boolean,
   );
-  const [priorityVisibility, setPriorityVisibility] = useState(readPriorityVisibility);
+  const filterScope = isElectron ? "desktop-main" : undefined;
+  const [priorityVisibility, setPriorityVisibility] = useState(() =>
+    readPriorityVisibility(filterScope),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preserve this window's filter on reload without sharing it with other windows
-  useEffect(() => writePriorityVisibility(priorityVisibility), [priorityVisibility]);
+  useEffect(
+    () => writePriorityVisibility(priorityVisibility, filterScope),
+    [priorityVisibility, filterScope],
+  );
   const [priorityMode, setPriorityMode] = useState<PriorityViewMode>("active");
   const [priorityLayout, setPriorityLayout] = useLocalStorage(
     priorityLayoutKey,

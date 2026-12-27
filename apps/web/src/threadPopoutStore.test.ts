@@ -232,3 +232,40 @@ it("keeps a restored selection private until the filtered shell is authoritative
   expect(popoutVisibility({ ...pending, live: true, listed: true })).toBe("show");
   expect(popoutVisibility({ ...pending, filtering: false })).toBe("show");
 });
+
+it("restores distinct filters and collapsed state even when selection changes", () => {
+  const main = setup();
+  const restore = vi.fn();
+  const stop = startPopoutSession("local", store, restore);
+  const windows = [a, b].map((ref, i) => ({
+    ...entry("window-" + i, ref),
+    preferences: {
+      id: "id-" + i,
+      collapsed: i === 1,
+      visibility: { hiddenIds: ["section-" + i], hiddenDirectParents: [] },
+    },
+  }));
+  store.setState({ popouts: windows });
+  selectPopoutThread(windows[0]!.window, c, null);
+  main.dispatchEvent(new Event("pagehide"));
+  closeAllThreadPopouts();
+  stop();
+  startPopoutSession("local", store, restore)();
+  expect(restore.mock.calls.map(([ref, , prefs]) => [ref, prefs])).toEqual([
+    [c, windows[0]!.preferences],
+    [b, windows[1]!.preferences],
+  ]);
+});
+
+it("keeps the snapshot if secondary windows close during a global reload", () => {
+  const main = setup();
+  const restore = vi.fn();
+  const stop = startPopoutSession("local", store, restore);
+  store.setState({ popouts: [entry("one", a), entry("two", b)] });
+  main.dispatchEvent(new Event("beforeunload"));
+  closeAllThreadPopouts();
+  main.dispatchEvent(new Event("pagehide"));
+  stop();
+  startPopoutSession("local", store, restore)();
+  expect(restore.mock.calls.map(([ref]) => ref)).toEqual([a, b]);
+});

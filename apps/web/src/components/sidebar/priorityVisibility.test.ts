@@ -178,3 +178,18 @@ describe("window priority visibility", () => {
     );
   });
 });
+
+it("recovers the desktop filter with a new session and leaves new browser tabs alone", () => {
+  const data = new Map<string, string>();
+  const localStorage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => data.set(k, v),
+  };
+  const state = { hiddenIds: ["section"], hiddenDirectParents: ["nested"] };
+  vi.stubGlobal("window", { localStorage, sessionStorage: { getItem: () => null } });
+  writePriorityVisibility(state, "desktop-main");
+  vi.stubGlobal("window", { localStorage, sessionStorage: { getItem: () => null } });
+  expect(readPriorityVisibility("desktop-main")).toEqual(state);
+  expect(readPriorityVisibility()).toEqual({ hiddenIds: [], hiddenDirectParents: [] });
+  vi.unstubAllGlobals();
+});

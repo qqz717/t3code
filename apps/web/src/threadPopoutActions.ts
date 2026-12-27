@@ -6,10 +6,15 @@ import { toastManager } from "./components/ui/toast";
 import { useOwnerWindow } from "./lib/ownerWindow";
 import { closeThreadPopout, openThreadPopout, useThreadPopoutStore } from "./threadPopoutStore";
 import { buildThreadRouteParams } from "./threadRoutes";
-import type { PopoutBounds } from "./threadPopoutSession";
+import type { PopoutBounds, WindowPreferences } from "./threadPopoutSession";
 
 /** Opens the thread in its own window. A failure leaves the thread where it is and says so. */
-export function popOutThread(threadRef: ScopedThreadRef | null, m: M, bounds?: PopoutBounds): void {
+export function popOutThread(
+  threadRef: ScopedThreadRef | null,
+  m: M,
+  bounds?: PopoutBounds,
+  preferences?: WindowPreferences,
+): void {
   const reportFailure = (error?: unknown) => {
     toastManager.add({
       type: "error",
@@ -17,12 +22,14 @@ export function popOutThread(threadRef: ScopedThreadRef | null, m: M, bounds?: P
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   };
-  void openThreadPopout(threadRef, () => import("./components/threadPopoutChat"), bounds).then(
-    (opened) => {
-      if (!opened) reportFailure();
-    },
-    reportFailure,
-  );
+  void openThreadPopout(
+    threadRef,
+    () => import("./components/threadPopoutChat"),
+    bounds,
+    preferences,
+  ).then((opened) => {
+    if (!opened) reportFailure();
+  }, reportFailure);
 }
 
 /**

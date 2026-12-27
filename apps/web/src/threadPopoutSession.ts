@@ -1,5 +1,9 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import {
+  decodeWindowVisibility,
+  type PriorityVisibilityState,
+} from "./components/sidebar/priorityVisibility";
 import type { useThreadPopoutStore } from "./threadPopoutStore";
 
 // A missing shell cannot be trusted while filters are active and the environment is connecting.
@@ -73,12 +77,23 @@ export function restoreWindowBounds(view: Window, bounds: PopoutBounds) {
   }
 }
 
+export interface WindowPreferences {
+  readonly id: string;
+  readonly visibility: PriorityVisibilityState;
+  readonly collapsed: boolean;
+}
+
 function readSession(key: string) {
-  const rows: Array<{ threadRef: ScopedThreadRef | null; bounds?: PopoutBounds }> = [];
+  const rows: Array<{
+    threadRef: ScopedThreadRef | null;
+    bounds?: PopoutBounds;
+    preferences?: WindowPreferences;
+  }> = [];
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
     if (!Array.isArray(raw)) return rows;
     const seen = new Set<string>();
+    const identities = new Set<string>();
     for (const item of raw.slice(0, 12)) {
       if (!item || typeof item !== "object") continue;
       const { thread, bounds } = item;
@@ -86,7 +101,22 @@ function readSession(key: string) {
       const threadRef = thread === null ? null : parseScopedThreadKey(thread);
       if (thread !== null && !threadRef) continue;
       if (threadRef) seen.add(scopedThreadKey(threadRef));
-      rows.push({ threadRef, ...(validBounds(bounds) ? { bounds } : {}) });
+      const saved = item.preferences;
+      const id = saved?.id;
+      const preferences =
+        typeof id === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(id) && !identities.has(id)
+          ? {
+              id,
+              visibility: decodeWindowVisibility(saved.visibility),
+              collapsed: saved.collapsed === true,
+            }
+          : undefined;
+      if (preferences) identities.add(preferences.id);
+      rows.push({
+        threadRef,
+        ...(preferences ? { preferences } : {}),
+        ...(validBounds(bounds) ? { bounds } : {}),
+      });
     }
   } catch {
     // Storage is optional.
@@ -97,7 +127,11 @@ function readSession(key: string) {
 export function startPopoutSession(
   primaryId: string,
   store: typeof useThreadPopoutStore,
-  restore: (ref: ScopedThreadRef | null, bounds?: PopoutBounds) => void,
+  restore: (
+    ref: ScopedThreadRef | null,
+    bounds?: PopoutBounds,
+    preferences?: WindowPreferences,
+  ) => void,
 ) {
   const key = `t3:thread-windows:v1:${primaryId}`;
   const views = new Set<Window>();
@@ -106,7 +140,8 @@ export function startPopoutSession(
   const save = () => {
     if (leaving) return;
     try {
-      const rows = store.getState().popouts.map(({ window: view, threadRef }) => ({
+      const rows = store.getState().popouts.map(({ window: view, threadRef, preferences }) => ({
+        preferences,
         thread: threadRef && scopedThreadKey(threadRef),
         bounds: {
           x: view.screenX,
@@ -144,14 +179,33 @@ export function startPopoutSession(
     save();
     leaving = true;
   };
-  window.addEventListener("pagehide", leave);
+  // The native shell can close secondary windows between beforeunload and pagehide.
+  const beforeLeave = () => {
+    leave();
+    // If navigation is cancelled the document remains active.
+    window.setTimeout(() => {
+      if (!departed) leaving = false;
+    }, 0);
+  };
+  let departed = false;
+  const pageHide = () => {
+    departed = true;
+    leave();
+  };
+  window.addEventListener("beforeunload", beforeLeave);
+  window.addEventListener("pagehide", pageHide);
   const unsubscribe = store.subscribe((next, previous) => {
     if (next.popouts !== previous.popouts) sync();
   });
   if (store.getState().popouts.length) sync();
-  else for (const row of readSession(key)) restore(row.threadRef, row.bounds);
+  else
+    for (const row of readSession(key)) {
+      if (row.preferences) restore(row.threadRef, row.bounds, row.preferences);
+      else restore(row.threadRef, row.bounds);
+    }
   return () => {
-    window.removeEventListener("pagehide", leave);
+    window.removeEventListener("beforeunload", beforeLeave);
+    window.removeEventListener("pagehide", pageHide);
     window.clearTimeout(timer);
     unsubscribe();
     for (const view of views) detach(view);
