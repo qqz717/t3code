@@ -160,3 +160,25 @@ static BOOL restore(NSNumber *wid,NSDictionary *target,BOOL (^sameWindow)(void),
     if (atTarget(wid,target)) return YES;
     return sameWindow() && submitMove(wid,target);
 }
+
+// AX can omit windows on inactive Spaces. Only follow a window previously
+// identified by AX in this process, with the same owner and unchanged frame.
+static NSDictionary *backgroundRecord(pid_t pid,NSNumber *wid,NSDictionary *previous,NSArray *all) {
+    if (!wid || !previous || pid<=0) return nil;
+    NSDictionary *desk=desktop(all,wid);
+    if (!desk || [desk[@"active"] boolValue] || [desk[@"space"] isEqual:previous[@"space"]] ||
+        ![desk[@"display"] isEqual:previous[@"display"]]) return nil;
+    NSArray *rows=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow,wid.unsignedIntValue));
+    if (rows.count!=1) return nil;
+    NSDictionary *r=rows.firstObject;
+    if (![r[@"kCGWindowOwnerPID"] isEqual:@(pid)] || ![r[@"kCGWindowNumber"] isEqual:wid] ||
+        ![r[@"kCGWindowLayer"] isEqual:@0] || [r[@"kCGWindowIsOnscreen"] boolValue]) return nil;
+    CGRect frame;
+    NSDictionary *rect=r[@"kCGWindowBounds"];
+    if (![rect isKindOfClass:NSDictionary.class] ||
+        !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)rect,&frame) ||
+        !closeFrame(frame,bounds(previous))) return nil;
+    NSDictionary *now=record(desk,frame);
+    if (![now[@"screen"] isEqual:previous[@"screen"]] || !atTarget(wid,desk)) return nil;
+    return now;
+}

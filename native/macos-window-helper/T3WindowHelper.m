@@ -159,7 +159,7 @@ static void scan(void) {
         CGEventTapEnable(tap,true);
     if (!moveSupported() || !windowNumber || !state || !app) return;
     NSArray *windows=ax(app,kAXWindowsAttribute);
-    if (![windows isKindOfClass:NSArray.class]) return;
+    if (![windows isKindOfClass:NSArray.class]) windows=@[];
     NSMutableDictionary *unique=[NSMutableDictionary dictionary];
     for (id obj in windows) {
         NSString *key=identity((__bridge AXUIElementRef)obj);
@@ -196,6 +196,14 @@ static void scan(void) {
             }
         }
         if (!waiting[key] && [identity(w) isEqual:key]) next[key]=now;
+    }
+    if (owner.terminated || !AXIsProcessTrusted()) return;
+    for (NSString *key in seen.allKeys) {
+        NSNumber *wid=seen[key];
+        if (waiting[key] || unique[key]==NSNull.null || !state[key] ||
+            ![next[key] isEqual:state[key]] || [seen allKeysForObject:wid].count!=1) continue;
+        NSDictionary *row=backgroundRecord(owner.processIdentifier,wid,state[key],all);
+        if (row) next[key]=row;
     }
     if (![next isEqual:state]) {
         if (saveState(path,next)) state=next;
