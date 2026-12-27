@@ -211,7 +211,9 @@ export function startPopoutSession(
   // after a denied or failed open. A successful restore updates the same stable id.
   const rows = readSession(key);
   const views = new Map<Window, string>();
-  const pendingCloses = new Map<string, number>();
+  // Native pagehide carries no quit reason. Keep the row until a surviving window
+  // receives real input or the user explicitly returns an editor to the main window.
+  const pendingCloses = new Set<string>();
   let leaving = false;
   let stopped = false;
   let resizeTimer: number | undefined;
@@ -251,13 +253,17 @@ export function startPopoutSession(
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(save, 250);
   };
-  const confirmClose = (id: string) => {
-    window.clearTimeout(pendingCloses.get(id));
-    pendingCloses.delete(id);
-    if (!leaving && !stopped && rows.delete(id)) write();
+  const confirmPendingCloses = () => {
+    for (const id of pendingCloses) rows.delete(id);
+    pendingCloses.clear();
   };
   const confirmInput = (event: Event) => {
-    if (!event.isTrusted || departed) return;
+    if (!event.isTrusted || departed || stopped) return;
+    if (
+      event.currentTarget !== window &&
+      !store.getState().popouts.some((entry) => entry.window === event.currentTarget)
+    )
+      return;
     if (leaving) {
       // A cancelled navigation leaves a live document. A zero-delay timeout also
       // fires while Electron is quitting and would let child pagehides erase the session.
@@ -265,7 +271,10 @@ export function startPopoutSession(
       sync();
       pump();
     }
-    for (const id of pendingCloses.keys()) confirmClose(id);
+    if (pendingCloses.size) {
+      confirmPendingCloses();
+      write();
+    }
   };
   const detach = (view: Window) => {
     view.removeEventListener("blur", save);
@@ -286,11 +295,10 @@ export function startPopoutSession(
       if (row && bounds) rows.set(id, { ...row, bounds });
       detach(view);
       if (reason === "native") {
-        pendingCloses.set(
-          id,
-          window.setTimeout(() => confirmClose(id), 350),
-        );
+        pendingCloses.add(id);
       } else if (reason !== "host") {
+        // Explicit in-app close. The host and native paths are marked before removal.
+        confirmPendingCloses();
         rows.delete(id);
       }
     }
@@ -300,6 +308,7 @@ export function startPopoutSession(
     }
     for (const { window: view, preferences, threadRef } of current) {
       const id = preferences.id;
+      pendingCloses.delete(id);
       if (!views.has(view)) {
         views.set(view, id);
         view.addEventListener("blur", save);
@@ -375,7 +384,6 @@ export function startPopoutSession(
     window.removeEventListener("keydown", confirmInput, true);
     window.clearTimeout(resizeTimer);
     window.clearInterval(movementTimer);
-    for (const timer of pendingCloses.values()) window.clearTimeout(timer);
     unsubscribe();
     for (const view of views.keys()) detach(view);
   };

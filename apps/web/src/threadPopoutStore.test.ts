@@ -170,9 +170,67 @@ it("uses the native window's current editor for focus and pagehide after switchi
   expect(store.getState().workingKey).toBeNull();
   expect(store.getState().popouts).toEqual([]);
   vi.advanceTimersByTime(1500);
-  expect(main.localStorage.getItem("t3:thread-windows:v1:local")).toBe("[]");
+  const pending = JSON.parse(main.localStorage.getItem(sessionKey)!);
+  main.dispatchEvent(trustedInput("keydown"));
   stop();
+  expect(pending[0]?.thread).toBe(scopedThreadKey(c));
+  expect(main.localStorage.getItem(sessionKey)).toBe("[]");
 });
+
+// Node's EventTarget stands in for a browser dispatching a real keyboard or pointer event.
+function trustedInput(type: "keydown" | "pointerdown") {
+  return Object.defineProperty(new Event(type), "isTrusted", { value: true });
+}
+
+it.each([550, 60_000])(
+  "preserves native closes when owner quit follows %i ms later",
+  async (delay) => {
+    const { main, child, load } = simulatedDesktop();
+    const stop = startPopoutSession("local", store, vi.fn());
+    expect(await openThreadPopout(b, load)).toBe(true);
+    const remaining = entry("remaining", c);
+    store.setState(({ popouts }) => ({ popouts: [...popouts, remaining] }));
+    child.dispatchEvent(new Event("pagehide"));
+    main.dispatchEvent(new Event("keydown"));
+    remaining.window.dispatchEvent(new Event("pointerdown"));
+    child.dispatchEvent(trustedInput("keydown"));
+    vi.advanceTimersByTime(delay);
+    main.dispatchEvent(new Event("beforeunload"));
+    closeAllThreadPopouts();
+    main.dispatchEvent(new Event("pagehide"));
+    main.dispatchEvent(trustedInput("pointerdown"));
+    stop();
+    const restore = vi.fn();
+    startPopoutSession("local", store, restore)();
+    expect(restore.mock.calls.map(([ref]) => ref)).toEqual([b, c]);
+  },
+);
+
+it.each(["main", "peer", "explicit"])(
+  "confirms pending native closes on %s action",
+  async (action) => {
+    const { main, child, load } = simulatedDesktop();
+    const stop = startPopoutSession("local", store, vi.fn());
+    expect(await openThreadPopout(b, load)).toBe(true);
+    const remaining = entry("peer", c);
+    store.setState(({ popouts }) => ({ popouts: [...popouts, remaining] }));
+    child.dispatchEvent(new Event("pagehide"));
+    const pending = JSON.parse(main.localStorage.getItem(sessionKey)!);
+    if (action === "main") main.dispatchEvent(trustedInput("keydown"));
+    if (action === "peer") remaining.window.dispatchEvent(trustedInput("pointerdown"));
+    if (action === "explicit") closeThreadPopout(c);
+    const expected = action === "explicit" ? [] : [c];
+    const saved = JSON.parse(main.localStorage.getItem(sessionKey)!);
+    main.dispatchEvent(new Event("pagehide"));
+    closeAllThreadPopouts();
+    stop();
+    const restore = vi.fn();
+    startPopoutSession("local", store, restore)();
+    expect(pending).toHaveLength(2);
+    expect(saved).toHaveLength(expected.length);
+    expect(restore.mock.calls.map(([ref]) => ref)).toEqual(expected);
+  },
+);
 
 it("restores only windows still open at main pagehide, including the latest selection and bounds", () => {
   const main = setup();

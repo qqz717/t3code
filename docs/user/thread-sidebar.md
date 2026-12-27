@@ -145,7 +145,7 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 - When you follow a link to another thread from a pop-out, its own window comes forward if it has one. Otherwise, the thread opens in the main window. A quote takes you to the quoted text in the window that shows it.
 - New threads, Settings, and the command palette open in the main window. The pop-out stays open.
 - A browser tab that the desktop app hosts stays in the main window. Its tab in the pop-out offers **Return to main window to view browser**. Side chats and other threads opened as right-panel tabs show again when the thread returns.
-- Pop-outs close with the main window. To keep a thread from reopening on the next launch, return it to the main window before quitting.
+- Pop-outs close with the main window. To keep a thread from reopening on the next launch, choose **Return to main window** before quitting.
 
 ### Reload and restore
 
@@ -153,7 +153,9 @@ Choose **Reload** or press `⌘⌥⇧R` (`Meta+Alt+Shift+R`) in the window you w
 
 Each window remembers its priority filters and **In progress** or **Completed** tab. Pop-outs also remember their selected thread, expanded project and sidebar visibility. Search text is temporary. Browser tabs keep their own filters for the session.
 
-Launching the desktop app without a link resumes the last main thread or draft. A link takes precedence. Open pop-outs restore separately, including their size and position when the display is available and the system allows it. Restoration needs local storage. A window closed just before quitting can reopen, and a blocked window can be retried on the next launch.
+Launching the desktop app without a link resumes the last main thread or draft. A link takes precedence. Open pop-outs restore separately, including their size and position when the display is available and the system allows it. Restoration needs local storage. A blocked window can be retried on the next launch.
+
+If you use the system close button and then quit, the window may reopen. The app can’t tell that close from a shutdown until you click or press a key in a remaining window, or explicitly return a thread to the main window. Waiting alone doesn’t confirm the close.
 
 On macOS, turn on **Settings → Labs → Window IDs in titles** only if you use the [optional window helper](../../native/macos-window-helper/README.md). This adds a stable identifier such as `[T3W:main]` to the title, visible even during screen sharing. The switch is off by default. Turn it off to remove the identifiers immediately. Reload works without a helper.
 
