@@ -1,5 +1,10 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import {
+  partitionThreadList,
+  resolveOlderSettledScopes,
+  THREAD_LIST_SETTLED_INITIAL_COUNT,
+  THREAD_LIST_SETTLED_PAGE_COUNT,
+} from "@t3tools/client-runtime/state/thread-list";
 import { threadLinkMatcher } from "@t3tools/client-runtime/thread-link-picker";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, FolderIcon, PanelLeftIcon } from "lucide-react";
@@ -9,8 +14,14 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { cn } from "../lib/utils";
-import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
+import {
+  useDelegatedUnderParent,
+  useProjects,
+  useQuietThreadShells,
+  useServerConfigEnvironmentIds,
+} from "../state/entities";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
+import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { textDirection } from "../textDirection";
 import {
@@ -21,32 +32,31 @@ import {
 } from "../threadPopoutStore";
 import { useUiStateStore } from "../uiStateStore";
 import { NewThreadWindowButton } from "./NewThreadWindowButton";
-import { groupSidebarThreadsByProject } from "./Sidebar.logic";
+import { groupSidebarThreadsByProject, useSnoozeWakeClock } from "./Sidebar.logic";
 import {
   buildPriorityTree,
   emptyPriorityLayout,
   priorityLayoutKey,
   priorityLayoutSchema,
   priorityThreadKey,
+  priorityTreeForMode,
 } from "./sidebar/priorityLayout";
 import {
   emptyPriorityVisibility,
   filterPriorityTreeByVisibility,
   hidePriorityNode,
-  priorityVisibilityRows,
   showOnlyPriorityNode,
   showPriorityNode,
 } from "./sidebar/priorityVisibility";
-import { PriorityFilterMenu, SidebarPriorityBadge } from "./sidebar/SidebarPriorityView";
+import { SidebarPriorityView, SidebarPriorityBadge } from "./sidebar/SidebarPriorityView";
 import { priorityOf } from "./sidebar/sidebarPriority";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
 
 function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: () => void }) {
   const gt = useGT();
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const { expanded = null, mode, visibility } = popout.preferences;
   const main = useThreadRouteRef();
   const windows = useThreadPopoutStore((state) => state.popouts);
   const excluded = useUiStateStore((state) => state.sidebarExcludedEnvironmentIds);
@@ -56,19 +66,42 @@ function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: (
   const search = useThreadSearch(ids, query, { titlesOnly: true });
   const shells = useQuietThreadShells(query.trim() !== "");
   const delegatedUnderParent = useDelegatedUnderParent();
-  const threads = filterVisibleThreadListThreads(shells, { delegatedUnderParent })
-    .filter((thread) => thread.deletedAt == null)
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const clock = useSnoozeWakeClock(shells);
+  const { visibleThreads, settledThreads } = partitionThreadList({
+    threads: shells.filter(
+      (thread) => thread.deletedAt == null && !excluded.includes(thread.environmentId),
+    ),
+    delegatedUnderParent,
+    now: new Date(clock).toISOString(),
+  });
+  const [limit, setLimit] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
+  const configured = useServerConfigEnvironmentIds();
+  const shelf = useOlderSettledShelf({
+    scopes: resolveOlderSettledScopes({
+      environmentIds: [...configured].filter((id) => !excluded.includes(id)),
+    }),
+    expanded: mode === "settled",
+    visibleCount: limit,
+  });
+  const listed = settledThreads.filter(shelf.isListed);
+  const failed = useOlderSettledShelfGrowth(shelf, listed);
+  const count = settledThreads.length + shelf.unloadedCount(visibleThreads);
+  const settled = new Set(settledThreads);
+  const threads = (
+    mode === "settled"
+      ? query.trim()
+        ? settledThreads
+        : listed.slice(0, limit)
+      : visibleThreads.filter((thread) => !settled.has(thread))
+  ).toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const [layout] = useLocalStorage(priorityLayoutKey, emptyPriorityLayout, priorityLayoutSchema);
   const projects = useProjects();
-  const tree = buildPriorityTree(
-    layout,
-    threads,
-    new Map(
-      projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
-    ),
+  const byKey = new Map(
+    projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
   );
-  const { visibility } = popout.preferences;
+  const full = buildPriorityTree(layout, visibleThreads, byKey);
+  const tab = buildPriorityTree(layout, threads, byKey, full.children);
+  const tree = priorityTreeForMode(tab, layout, mode);
   const visible = filterPriorityTreeByVisibility(tree, visibility);
   const apply = (next: typeof visibility) =>
     setWindowPreferences(popout.window, { visibility: next });
@@ -94,29 +127,23 @@ function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: (
   const placeholder = gt`Search threads or projects...`;
   return (
     <>
-      <div className="flex items-center gap-1 px-2 pb-2">
-        <Menu>
-          <MenuTrigger
-            aria-label={gt`Filter`}
-            render={<Button size="xs" variant={visible === tree ? "ghost" : "secondary"} />}
-          >
-            {gt`Filter`}
-          </MenuTrigger>
-          <MenuPopup align="start">
-            <PriorityFilterMenu
-              rows={priorityVisibilityRows(tree, visible)}
-              onToggle={(id, show) =>
-                apply(
-                  show
-                    ? showPriorityNode(tree, visibility, id)
-                    : hidePriorityNode(tree, visibility, id),
-                )
-              }
-              onOnly={(id) => apply(showOnlyPriorityNode(tree, id))}
-              onReset={() => apply(emptyPriorityVisibility)}
-            />
-          </MenuPopup>
-        </Menu>
+      <div className="flex flex-col gap-2 px-2 pb-2">
+        <SidebarPriorityView
+          mode={mode}
+          onModeChange={(next) => setWindowPreferences(popout.window, { mode: next })}
+          settledCount={count}
+          tree={tree}
+          visibleTree={visible}
+          onToggle={(id, show) =>
+            apply(
+              show
+                ? showPriorityNode(tree, visibility, id)
+                : hidePriorityNode(tree, visibility, id),
+            )
+          }
+          onOnly={(id) => apply(showOnlyPriorityNode(tree, id))}
+          onReset={() => apply(emptyPriorityVisibility)}
+        />
         <Input
           type="search"
           size="compact"
@@ -148,7 +175,9 @@ function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: (
                 className="flex h-8 w-full items-center gap-1.5 rounded-md px-1.5 font-medium hover:bg-sidebar-row-hover"
                 aria-expanded={open}
                 disabled={query.trim() !== ""}
-                onClick={() => setExpanded(open ? "" : group.projectKey)}
+                onClick={() =>
+                  setWindowPreferences(popout.window, { expanded: open ? "" : group.projectKey })
+                }
               >
                 <ChevronRightIcon className={cn("size-3 shrink-0", open && "rotate-90")} />
                 <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -209,6 +238,23 @@ function WindowThreads({ popout, onSelect }: { popout: ThreadPopout; onSelect: (
             </section>
           );
         })}
+        {mode === "settled" && (limit < count || failed || shelf.loading) ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={shelf.loading}
+            onClick={() => {
+              shelf.retry();
+              if (!failed) setLimit((current) => current + THREAD_LIST_SETTLED_PAGE_COUNT);
+            }}
+          >
+            {shelf.loading
+              ? gt`Loading`
+              : failed
+                ? gt`Could not load older threads. Retry`
+                : gt`Show more`}
+          </Button>
+        ) : null}
       </nav>
     </>
   );

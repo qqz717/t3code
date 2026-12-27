@@ -12,6 +12,7 @@ import {
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { useWindowTitleIds } from "~/desktopWindowTitle";
 import { isElectron } from "~/env";
 import {
   updateClientSettings,
@@ -54,6 +55,7 @@ export function LabsSettingsPanel() {
         <ThreadGroupTintRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+        {isElectron && isMacPlatform(navigator.platform) ? <WindowTitleIdsRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
@@ -252,6 +254,21 @@ function KeepRunningInTrayRow() {
           />
         </>
       }
+    />
+  );
+}
+
+function WindowTitleIdsRow() {
+  const searchableSetting = useSearchableSetting();
+  const [enabled, setEnabled] = useWindowTitleIds();
+  const gt = useGT();
+  const label = searchableSetting("mac-window-title-ids");
+  return (
+    <SettingsRow
+      {...label}
+      devicePreference
+      description={gt`Show a stable ID in each window title so an external helper can identify it. IDs are visible during screen sharing.`}
+      control={<Switch checked={enabled} onCheckedChange={setEnabled} aria-label={label.title} />}
     />
   );
 }

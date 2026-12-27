@@ -9,6 +9,8 @@ import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 import { trackPenPresses } from "./lib/pressPointer";
 import { emptyPriorityVisibility } from "./components/sidebar/priorityVisibility";
 import {
+  availableDisplays,
+  markPopoutClosing,
   restoreWindowBounds,
   type PopoutBounds,
   type WindowPreferences,
@@ -296,10 +298,12 @@ export async function openThreadPopout(
   try {
     const name = `t3-thread-popout:${serial}`;
     await window.desktopBridge?.allowThreadPopout(name);
+    const displays = bounds ? await availableDisplays() : [];
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
-    if (bounds) restoreWindowBounds(child, bounds);
+    pending = { window: child, stopMirroringStyles: () => {} };
+    if (bounds) restoreWindowBounds(child, bounds, displays);
     makeNodesWithThisDocument(child.document);
     trackPenPresses(child.document);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
@@ -329,6 +333,7 @@ export async function openThreadPopout(
         id: crypto.randomUUID(),
         visibility: emptyPriorityVisibility,
         collapsed: false,
+        mode: "active",
       },
       key,
       name,
@@ -340,7 +345,14 @@ export async function openThreadPopout(
       stopMirroringStyles,
     };
     // The user closing the window returns the thread to the main window.
-    child.addEventListener("pagehide", () => closePopoutWindow(child), { once: true });
+    child.addEventListener(
+      "pagehide",
+      () => {
+        markPopoutClosing(child, "native");
+        closePopoutWindow(child);
+      },
+      { once: true },
+    );
     watchMainWindowFocus();
     child.addEventListener("focus", () => {
       const current = useThreadPopoutStore
@@ -364,10 +376,7 @@ export async function openThreadPopout(
   }
 }
 
-export function setWindowPreferences(
-  view: Window,
-  patch: Partial<Pick<WindowPreferences, "visibility" | "collapsed">>,
-) {
+export function setWindowPreferences(view: Window, patch: Partial<Omit<WindowPreferences, "id">>) {
   useThreadPopoutStore.setState((state) => ({
     popouts: state.popouts.map((entry) =>
       entry.window === view ? { ...entry, preferences: { ...entry.preferences, ...patch } } : entry,
@@ -406,7 +415,10 @@ export function selectPopoutThread(
 /** Closes every pop-out. Nothing draws into them once the part of the app that does is gone. */
 export function closeAllThreadPopouts(): void {
   for (const cancel of cancelPendingOpens) cancel();
-  for (const popout of useThreadPopoutStore.getState().popouts) closePopoutWindow(popout.window);
+  for (const popout of useThreadPopoutStore.getState().popouts) {
+    markPopoutClosing(popout.window, "host");
+    closePopoutWindow(popout.window);
+  }
 }
 
 /** Closes the thread's window, which returns the thread to the main window. */

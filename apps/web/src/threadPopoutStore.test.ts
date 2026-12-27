@@ -1,6 +1,9 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import * as Schema from "effect/Schema";
+import { writeLocalStorageValue } from "./hooks/useLocalStorage";
+import { registerWindowTitle, writeWindowTitle } from "./desktopWindowTitle";
 
 import {
   closeAllThreadPopouts,
@@ -34,6 +37,8 @@ function setup() {
     open: vi.fn(),
     clearTimeout,
     setTimeout,
+    clearInterval,
+    setInterval,
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -53,6 +58,12 @@ function entry(name: string, ref: typeof a | null) {
   });
   return {
     name,
+    preferences: {
+      id: crypto.randomUUID(),
+      mode: "active",
+      collapsed: false,
+      visibility: { hiddenIds: [], hiddenDirectParents: [] },
+    },
     threadRef: ref,
     key: ref ? scopedThreadKey(ref) : name,
     window: view,
@@ -62,6 +73,7 @@ function entry(name: string, ref: typeof a | null) {
 
 afterEach(() => {
   store.setState(store.getInitialState());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -116,7 +128,8 @@ it("allows distinct empty windows via the owner's bridge, and leaves no editor i
   expect(store.getState().popouts).toEqual([]);
 });
 
-it("uses the native window's current editor for focus and pagehide after switching twice", async () => {
+function simulatedDesktop() {
+  vi.useFakeTimers();
   const main = setup();
   const doc = () =>
     Object.assign(new EventTarget(), {
@@ -141,6 +154,11 @@ it("uses the native window's current editor for focus and pagehide after switchi
   const child = Object.assign(new EventTarget(), { document: doc(), close: vi.fn() });
   main.open.mockReturnValue(child);
   const load = vi.fn().mockResolvedValue({ ensurePierreIconSprite: vi.fn(), ChatView: vi.fn() });
+  return { main, child, load };
+}
+
+it("uses the native window's current editor for focus and pagehide after switching twice", async () => {
+  const { main, child, load } = simulatedDesktop();
   const stop = startPopoutSession("local", store, vi.fn());
   expect(await openThreadPopout(null, load)).toBe(true);
   const view = store.getState().popouts[0]!.window;
@@ -151,6 +169,7 @@ it("uses the native window's current editor for focus and pagehide after switchi
   child.dispatchEvent(new Event("pagehide"));
   expect(store.getState().workingKey).toBeNull();
   expect(store.getState().popouts).toEqual([]);
+  vi.advanceTimersByTime(1500);
   expect(main.localStorage.getItem("t3:thread-windows:v1:local")).toBe("[]");
   stop();
 });
@@ -172,7 +191,9 @@ it("restores only windows still open at main pagehide, including the latest sele
   stopOther();
   expect(restore).not.toHaveBeenCalled();
   const stopAgain = startPopoutSession("local", store, restore);
-  expect(restore.mock.calls).toEqual([[b, { x: 420, y: 50, width: 950, height: 700 }]]);
+  expect(restore.mock.calls).toEqual([
+    [b, { x: 420, y: 50, width: 950, height: 700 }, first.preferences],
+  ]);
   stopAgain();
 });
 
@@ -240,7 +261,9 @@ it("restores distinct filters and collapsed state even when selection changes", 
   const windows = [a, b].map((ref, i) => ({
     ...entry("window-" + i, ref),
     preferences: {
-      id: "id-" + i,
+      id: crypto.randomUUID(),
+      mode: i === 1 ? ("settled" as const) : ("active" as const),
+      expanded: i === 1 ? "project-a" : "",
       collapsed: i === 1,
       visibility: { hiddenIds: ["section-" + i], hiddenDirectParents: [] },
     },
@@ -268,4 +291,174 @@ it("keeps the snapshot if secondary windows close during a global reload", () =>
   stop();
   startPopoutSession("local", store, restore)();
   expect(restore.mock.calls.map(([ref]) => ref)).toEqual([a, b]);
+});
+
+const sessionKey = "t3:thread-windows:v1:local";
+const prefs = (id: string) => ({
+  id,
+  mode: "settled" as const,
+  visibility: { hiddenIds: [id], hiddenDirectParents: ["group"] },
+  collapsed: true,
+});
+const savedRows = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    thread: "remote:work-" + index,
+    preferences: prefs(crypto.randomUUID()),
+  }));
+
+it("keeps all pending and failed windows while peers restore out of order, move and close", async () => {
+  const main = setup();
+  const rows = savedRows(17);
+  main.localStorage.setItem(sessionKey, JSON.stringify(rows));
+  const barrier = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const done = Promise.withResolvers<void>();
+  const stop = startPopoutSession("local", store, async (ref, _, preferences) => {
+    const id = preferences!.id;
+    calls.push(id);
+    if (id === rows[0]!.preferences.id) await barrier.promise;
+    if (id === rows[1]!.preferences.id) throw new Error("denied");
+    if (id === rows[16]!.preferences.id) done.resolve();
+    store.setState(({ popouts }) => ({
+      popouts: [...popouts, { ...entry(id, ref), preferences: preferences! }],
+    }));
+  });
+  try {
+    expect(calls.length).toBeLessThan(12);
+    await done.promise;
+    expect(calls).toHaveLength(17);
+    const open = store.getState().popouts[0]!;
+    selectPopoutThread(open.window, c, null);
+    const closed = store.getState().popouts[1]!;
+    closeThreadPopout(closed.threadRef!);
+    main.dispatchEvent(new Event("pagehide"));
+    const snapshot = JSON.parse(main.localStorage.getItem(sessionKey)!);
+    expect(snapshot).toHaveLength(16);
+    expect(snapshot).toEqual(
+      expect.arrayContaining([
+        rows[0],
+        rows[1],
+        expect.objectContaining({ thread: scopedThreadKey(c), preferences: open.preferences }),
+      ]),
+    );
+    expect(JSON.stringify(snapshot)).not.toContain(closed.preferences.id + '"');
+  } finally {
+    barrier.resolve();
+    stop();
+  }
+});
+
+it("does not truncate valid windows or discard their mode behind malformed and duplicate records", () => {
+  const main = setup();
+  const rows = savedRows(17);
+  main.localStorage.setItem(sessionKey, JSON.stringify([null, {}, rows[1], ...rows]));
+  const restore = vi.fn();
+  startPopoutSession("local", store, restore)();
+  expect(restore).toHaveBeenCalledTimes(17);
+  expect(restore.mock.calls.at(-1)?.[2]).toEqual(rows.at(-1)!.preferences);
+});
+
+it("retains all windows if the native shell removes children before it unloads their owner", () => {
+  const main = setup();
+  const stop = startPopoutSession("local", store, vi.fn());
+  store.setState({ popouts: [entry("one", a), entry("two", b)] });
+  closeAllThreadPopouts();
+  main.dispatchEvent(new Event("beforeunload"));
+  main.dispatchEvent(new Event("pagehide"));
+  stop();
+  const restore = vi.fn();
+  startPopoutSession("local", store, restore)();
+  expect(restore.mock.calls.map(([ref]) => ref)).toEqual([a, b]);
+});
+
+it("restores to the matching display even when the child opened on the main display", () => {
+  const main = { availWidth: 1400, availHeight: 800, availLeft: 0, availTop: 25 };
+  const left = { availWidth: 1900, availHeight: 1000, availLeft: -1900, availTop: -90 };
+  const child = { screen: main, moveTo: vi.fn(), resizeTo: vi.fn() };
+  restoreWindowBounds(child as unknown as Window, { x: -1800, y: -50, width: 1500, height: 890 }, [
+    main,
+    left,
+  ]);
+  expect(child.resizeTo).toHaveBeenCalledWith(1500, 890);
+  expect(child.moveTo).toHaveBeenCalledWith(-1800, -50);
+});
+
+it.each(["main-first", "child-first"])(
+  "keeps native pagehides during %s quit across asynchronous event turns",
+  async (order) => {
+    const { main, child, load } = simulatedDesktop();
+    const stop = startPopoutSession("local", store, vi.fn());
+    expect(await openThreadPopout(b, load)).toBe(true);
+    if (order === "main-first") main.dispatchEvent(new Event("beforeunload"));
+    vi.advanceTimersByTime(100);
+    child.dispatchEvent(new Event("pagehide"));
+    vi.advanceTimersByTime(150);
+    if (order === "child-first") main.dispatchEvent(new Event("beforeunload"));
+    main.dispatchEvent(new Event("keydown"));
+    vi.advanceTimersByTime(2000);
+    main.dispatchEvent(new Event("pagehide"));
+    stop();
+    const restore = vi.fn();
+    startPopoutSession("local", store, restore)();
+    expect(restore.mock.calls.map(([ref]) => ref)).toEqual([b]);
+  },
+);
+
+it("samples moves without blur, keeps the previous bounds if teardown loses access", () => {
+  vi.useFakeTimers();
+  const main = setup();
+  const stop = startPopoutSession("local", store, vi.fn());
+  const child = entry("one", b);
+  store.setState({ popouts: [child] });
+  Object.assign(child.window, { screenX: -950, screenY: -200 });
+  vi.advanceTimersByTime(1000);
+  Object.defineProperty(child.window, "screenX", {
+    get() {
+      throw Error("closed");
+    },
+  });
+  main.dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(main.localStorage.getItem(sessionKey)!)[0].bounds).toMatchObject({
+    x: -950,
+    y: -200,
+  });
+  stop();
+});
+
+it("trusts only the ready Mac desktop window's own identity, even after title updates", () => {
+  const main = Object.assign(setup(), { document: { title: "Workspace" } }) as unknown as Window;
+  const child = { document: { title: "Work" } } as Window;
+  const uuid = crypto.randomUUID();
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  writeWindowTitle(main, "Work [T3W:" + uuid + "]");
+  expect(main.document.title).not.toContain("[T3W:");
+  expect(registerWindowTitle(child, "main")).toBeUndefined();
+  expect(registerWindowTitle(child, "thread-id")).toBeUndefined();
+  const removeMain = registerWindowTitle(main, "main");
+  const removeChild = registerWindowTitle(child, uuid);
+  expect(main.document.title).not.toContain("[T3W:");
+  expect(child.document.title).toBe("Work");
+  const enableIds = (enabled: boolean) =>
+    writeLocalStorageValue("t3code:mac-window-title-ids:v1", enabled, false, Schema.Boolean);
+  enableIds(true);
+  expect(main.document.title.endsWith(" [T3W:main]")).toBe(true);
+  expect(child.document.title).toBe("Work [T3W:" + uuid + "]");
+  writeWindowTitle(child, "New [T3W:main]");
+  expect(child.document.title).toBe("New ［T3W:main] [T3W:" + uuid + "]");
+  writeWindowTitle(child, "T3 Code");
+  expect(child.document.title).toBe("T3 Code [T3W:" + uuid + "]");
+  enableIds(false);
+  expect(child.document.title).toBe("T3 Code");
+  expect(main.document.title).not.toContain("[T3W:");
+  enableIds(true);
+  expect(child.document.title).toBe("T3 Code [T3W:" + uuid + "]");
+  removeChild?.();
+  removeMain?.();
+  expect(child.document.title).toBe("T3 Code");
+  expect(main.document.title).not.toContain("[T3W:");
+  vi.stubGlobal("navigator", { platform: "Linux" });
+  expect(registerWindowTitle(main, "main")).toBeUndefined();
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  vi.stubGlobal("window", child);
+  expect(registerWindowTitle(child, "main")).toBeUndefined();
 });

@@ -233,7 +233,7 @@ function RootRouteBranch() {
   const appShell = (
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <WindowReloadBoundary>
+      <WindowReloadBoundary windowId="main">
         <AppSidebarLayout showSidebar={!isWelcome}>
           <Outlet />
         </AppSidebarLayout>

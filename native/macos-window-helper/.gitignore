@@ -1,0 +1,6 @@
+# Local build directories, including arbitrary package names and signing material.
+/*/
+/T3WindowHelper
+/fixture
+/check
+/windows.json

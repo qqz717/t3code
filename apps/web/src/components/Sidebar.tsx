@@ -292,10 +292,12 @@ import {
   emptyPriorityVisibility,
   filterPriorityTreeByVisibility,
   hidePriorityNode,
+  readPriorityMode,
   readPriorityVisibility,
   revealPriorityDestination,
   showOnlyPriorityNode,
   showPriorityNode,
+  writePriorityMode,
   writePriorityVisibility,
 } from "./sidebar/priorityVisibility";
 import { PriorityTreeRows } from "./sidebar/PriorityTreeRows";
@@ -1221,7 +1223,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     () => writePriorityVisibility(priorityVisibility, filterScope),
     [priorityVisibility, filterScope],
   );
-  const [priorityMode, setPriorityMode] = useState<PriorityViewMode>("active");
+  const [priorityMode, setPriorityMode] = useState(() => readPriorityMode(filterScope));
+  const changePriorityMode = (mode: PriorityViewMode) => {
+    writePriorityMode(mode, filterScope);
+    setPriorityMode(mode);
+  };
   const [priorityLayout, setPriorityLayout] = useLocalStorage(
     priorityLayoutKey,
     emptyPriorityLayout,
@@ -4675,7 +4681,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <>
               <SidebarPriorityView
                 mode={priorityMode}
-                onModeChange={setPriorityMode}
+                onModeChange={changePriorityMode}
                 settledCount={settledCount}
                 tree={priorityTree}
                 visibleTree={visiblePriorityTree}

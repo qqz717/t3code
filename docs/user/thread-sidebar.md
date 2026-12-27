@@ -139,12 +139,23 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 
 In the desktop app, enable **Settings → Labs → Thread pop-out windows**. Then choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.
 
-- A pop-out shows one thread with its thread details, terminal, and right panel. Files, diffs, pull requests, and commands you open or run there stay in that window. It has no thread list.
+- Choose **New window** or press `⌘⌥⇧N` (`Meta+Alt+Shift+N`) to start with a project list. Pick a thread to switch within that window. If another window already owns the thread, that window comes forward.
+- A pop-out shows one thread with its thread details, terminal, and right panel. Files, diffs, pull requests, and commands you open or run there stay in that window.
 - To bring a thread back, choose **Return to main window** from the pop-out's title menu, or **Bring back here** in the main window. Closing the pop-out also returns the thread, and leaves the main window where it is. A running turn and open terminals continue.
 - When you follow a link to another thread from a pop-out, its own window comes forward if it has one. Otherwise, the thread opens in the main window. A quote takes you to the quoted text in the window that shows it.
 - New threads, Settings, and the command palette open in the main window. The pop-out stays open.
 - A browser tab that the desktop app hosts stays in the main window. Its tab in the pop-out offers **Return to main window to view browser**. Side chats and other threads opened as right-panel tabs show again when the thread returns.
-- Pop-outs close with the main window.
+- Pop-outs close with the main window. To keep a thread from reopening on the next launch, return it to the main window before quitting.
+
+### Reload and restore
+
+Choose **Reload** or press `⌘⌥⇧R` (`Meta+Alt+Shift+R`) in the window you want to refresh. This rebuilds just that window's interface. Other windows, saved drafts and running turns stay in place. To restart the desktop app or load a new build, quit and reopen it.
+
+Each window remembers its priority filters and **In progress** or **Completed** tab. Pop-outs also remember their selected thread, expanded project and sidebar visibility. Search text is temporary. Browser tabs keep their own filters for the session.
+
+Launching the desktop app without a link resumes the last main thread or draft. A link takes precedence. Open pop-outs restore separately, including their size and position when the display is available and the system allows it. Restoration needs local storage. A window closed just before quitting can reopen, and a blocked window can be retried on the next launch.
+
+On macOS, turn on **Settings → Labs → Window IDs in titles** only if you use the [optional window helper](../../native/macos-window-helper/README.md). This adds a stable identifier such as `[T3W:main]` to the title, visible even during screen sharing. The switch is off by default. Turn it off to remove the identifiers immediately. Reload works without a helper.
 
 ## Side chats
 

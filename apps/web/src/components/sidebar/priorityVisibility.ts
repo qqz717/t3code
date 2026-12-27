@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import type { PriorityNode, PriorityTree } from "./priorityLayout";
+import type { PriorityNode, PriorityTree, PriorityViewMode } from "./priorityLayout";
 
 const visibilityKey = "t3code:sidebar-priority-visibility:v1";
 const decodeVisibility = Schema.decodeUnknownSync(
@@ -40,6 +40,28 @@ export function writePriorityVisibility(state: PriorityVisibilityState, scope?: 
     else window.sessionStorage.setItem(visibilityKey, JSON.stringify(state));
   } catch {
     // The in-memory filter still works when the window denies storage.
+  }
+}
+
+const modeKey = "t3code:sidebar-priority-mode:v1";
+
+export function readPriorityMode(scope?: string): PriorityViewMode {
+  try {
+    const value = scope
+      ? window.localStorage.getItem(modeKey + ":" + scope)
+      : window.sessionStorage.getItem(modeKey);
+    return value === "settled" ? "settled" : "active";
+  } catch {
+    return "active";
+  }
+}
+
+export function writePriorityMode(mode: PriorityViewMode, scope?: string) {
+  try {
+    if (scope) window.localStorage.setItem(modeKey + ":" + scope, mode);
+    else window.sessionStorage.setItem(modeKey, mode);
+  } catch {
+    // Keep the in-memory choice when persistence is unavailable.
   }
 }
 

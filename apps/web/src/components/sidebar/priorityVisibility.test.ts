@@ -15,10 +15,12 @@ import {
   filterPriorityTreeByVisibility as filter,
   hidePriorityNode as hide,
   priorityVisibilityRows,
+  readPriorityMode,
   readPriorityVisibility,
   revealPriorityDestination,
   showOnlyPriorityNode as only,
   showPriorityNode as show,
+  writePriorityMode,
   writePriorityVisibility,
 } from "./priorityVisibility";
 
@@ -188,8 +190,12 @@ it("recovers the desktop filter with a new session and leaves new browser tabs a
   const state = { hiddenIds: ["section"], hiddenDirectParents: ["nested"] };
   vi.stubGlobal("window", { localStorage, sessionStorage: { getItem: () => null } });
   writePriorityVisibility(state, "desktop-main");
+  writePriorityMode("settled", "desktop-main");
   vi.stubGlobal("window", { localStorage, sessionStorage: { getItem: () => null } });
   expect(readPriorityVisibility("desktop-main")).toEqual(state);
+  expect(readPriorityMode("desktop-main")).toBe("settled");
+  expect(readPriorityMode()).toBe("active");
+  expect(readPriorityMode("another")).toBe("active");
   expect(readPriorityVisibility()).toEqual({ hiddenIds: [], hiddenDirectParents: [] });
   vi.unstubAllGlobals();
 });

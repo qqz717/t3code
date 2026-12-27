@@ -63,6 +63,8 @@ import {
 import { isLocalEnvironmentDisabled } from "./localEnvironment";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
+import { writeWindowTitle } from "./desktopWindowTitle";
+import { trackDesktopLaunch } from "./mainWindowSession";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
@@ -163,7 +165,7 @@ function startDocumentTitle(router: AppRouter): void {
   let onGuestPage = readOnGuestPage();
   const write = async () => {
     if (!isClientSettingsHydrated() || getClientSettings().broadcastMode) {
-      if (document.title !== APP_DISPLAY_NAME) document.title = APP_DISPLAY_NAME;
+      writeWindowTitle(window, APP_DISPLAY_NAME);
       return;
     }
     const m = await getMessages();
@@ -199,7 +201,7 @@ function startDocumentTitle(router: AppRouter): void {
       desktop: isElectron,
     });
     // Projects change whenever any project does; most changes leave the title alone.
-    if (document.title !== title) document.title = title;
+    writeWindowTitle(window, title);
   };
   // The open thread's own shell, since the shell lists skip threads hidden by a tag filter.
   let unsubscribeOpenThread = () => {};
@@ -295,6 +297,7 @@ export function startAppServices(): AppRouter {
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
 
   if (isElectron) {
+    trackDesktopLaunch(router);
     syncDocumentElectronPlatformClasses(navigator.platform);
     syncDocumentWindowControlsOverlayClass();
   }

@@ -7,6 +7,8 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { takeDesktopLaunchTarget } from "../mainWindowSession";
+import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../threadRoutes";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { Button } from "../components/ui/button";
@@ -82,9 +84,28 @@ function IndexDraftLanding() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (startedAttemptRef.current === attempt || !isStillOnIndex()) return;
+    const target = primary && takeDesktopLaunchTarget(router, primary.environmentId);
+    if (target) {
+      startedAttemptRef.current = attempt;
+      const navigation =
+        target.kind === "server"
+          ? router.navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(target.threadRef),
+              replace: true,
+            })
+          : router.navigate({
+              to: "/draft/$draftId",
+              params: buildDraftThreadRouteParams(target.draftId),
+              replace: true,
+            });
+      void navigation.catch(() => {
+        setStartState((state) => ({ ...state, retryRequest: state.retryRequest + 1 }));
+      });
       return;
     }
+    if (mostRecentProject === null) return;
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
     if (readProject(projectRef) === null) {
       return;
@@ -99,7 +120,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, primary, router]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

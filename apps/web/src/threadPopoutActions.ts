@@ -14,7 +14,7 @@ export function popOutThread(
   m: M,
   bounds?: PopoutBounds,
   preferences?: WindowPreferences,
-): void {
+): Promise<void> {
   const reportFailure = (error?: unknown) => {
     toastManager.add({
       type: "error",
@@ -22,7 +22,7 @@ export function popOutThread(
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   };
-  void openThreadPopout(
+  return openThreadPopout(
     threadRef,
     () => import("./components/threadPopoutChat"),
     bounds,

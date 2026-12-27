@@ -1,3 +1,4 @@
+import { writeWindowTitle } from "../desktopWindowTitle";
 import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { useAtomValue } from "@effect/atom-react";
@@ -6,7 +7,14 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
-import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
@@ -21,6 +29,8 @@ import {
 } from "../shortcuts/dispatcher";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { rememberMainThread } from "../mainWindowSession";
 import { popOutThread } from "../threadPopoutActions";
 import {
   listenForNewWindow,
@@ -205,6 +215,9 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   useEffect(() => startPopoutWindow(popout.window), [popout.window]);
   const panelAnimations = usePanelAnimationSettings();
   const broadcasting = useBroadcastMode(popout.window);
+  const title = broadcasting || conceal ? APP_DISPLAY_NAME : (shell?.title ?? APP_DISPLAY_NAME);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the native title without exposing a hidden thread or removing the helper marker
+  useLayoutEffect(() => writeWindowTitle(popout.window, title), [popout.window, title]);
   const composerRef = useRef<ChatComposerHandle | null>(null);
 
   return createPortal(
@@ -213,16 +226,12 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
       data-panel-animations={panelAnimations.active ? "true" : "false"}
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
-      {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>
-        {broadcasting || conceal ? APP_DISPLAY_NAME : (shell?.title ?? APP_DISPLAY_NAME)}
-      </title>
       <RouterContextProvider router={popoutRouter}>
         <OwnerWindowContext value={popout.window}>
           <PortalContainerContext value={popout.popups}>
             <ConfirmDialogHost />
             <SharedTooltipProvider>
-              <WindowReloadBoundary>
+              <WindowReloadBoundary windowId={popout.preferences.id}>
                 <ThreadWindowLayout popout={popout}>
                   {threadRef && !conceal ? (
                     <ComposerHandleContext value={composerRef}>
@@ -250,13 +259,18 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
 export function ThreadPopoutHost() {
   const popouts = useThreadPopoutStore((state) => state.popouts);
   const primaryId = usePrimaryEnvironmentId();
-  const router = useRouter();
+  const target = useThreadRouteTarget();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remember the primary route independently of the focused pop-out
+  useEffect(() => {
+    if (threadPopoutsSupported && primaryId && target) rememberMainThread(primaryId, target);
+  }, [primaryId, target]);
   const messages = useMessages();
   useNewWindowShortcut(window);
   const restore = useEffectEvent(
     (ref: ScopedThreadRef | null, bounds?: PopoutBounds, preferences?: WindowPreferences) => {
-      const inMain = ref && isThreadRoutePathname(router.state.location.pathname, ref);
-      popOutThread(inMain ? null : ref, messages, bounds, preferences);
+      // The main route can be the placeholder for a thread moved to this window.
+      // ThreadRouteView keeps one editor even when that same route resumes on startup.
+      return popOutThread(ref, messages, bounds, preferences);
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host

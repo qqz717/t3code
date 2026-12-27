@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { RotateCwIcon } from "lucide-react";
 import { useGT } from "gt-react";
+import { registerWindowTitle } from "../desktopWindowTitle";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { isMacPlatform } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -8,7 +9,13 @@ import { Button } from "./ui/button";
 const Reload = createContext<(() => void) | null>(null);
 
 // Keep the native window, its Space, and the shared backend alive. Only remount this view.
-export function WindowReloadBoundary({ children }: { children: ReactNode }) {
+export function WindowReloadBoundary({
+  children,
+  windowId,
+}: {
+  children: ReactNode;
+  windowId: string;
+}) {
   const [revision, setRevision] = useState(0);
   const view = useOwnerWindow();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listen only in the native window that owns this view
@@ -29,8 +36,12 @@ export function WindowReloadBoundary({ children }: { children: ReactNode }) {
       if (!event.repeat) setRevision((n) => n + 1);
     };
     view.addEventListener("keydown", onKey, true);
-    return () => view.removeEventListener("keydown", onKey, { capture: true });
-  }, [view]);
+    const unregister = registerWindowTitle(view, windowId);
+    return () => {
+      unregister?.();
+      view.removeEventListener("keydown", onKey, { capture: true });
+    };
+  }, [view, windowId]);
   return (
     <Reload key={revision} value={() => setRevision((n) => n + 1)}>
       {children}

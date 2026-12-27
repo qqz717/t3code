@@ -600,6 +600,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta popout pop out detach floating standalone thread window")],
     desktopOnly: true,
   },
+  {
+    id: "mac-window-title-ids",
+    title: msg("Window IDs in titles"),
+    to: "/settings/labs",
+    desktopOnly: true,
+    macOnly: true,
+  },
 
   {
     id: "open-threads-at-last-user-message",
