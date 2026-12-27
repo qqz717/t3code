@@ -161,6 +161,37 @@ static BOOL restore(NSNumber *wid,NSDictionary *target,BOOL (^sameWindow)(void),
     return sameWindow() && submitMove(wid,target);
 }
 
+// A listed window must pass the normal AX checks before it can be
+// tracked again. A missing title read alone does not revoke its identity.
+static NSString *observedMarker(NSString *title) {
+    return [title isKindOfClass:NSString.class] ? (marker(title) ?: @"") : nil;
+}
+static void observeListed(NSNumber *wid, NSString *key, NSMutableDictionary *seen,
+                          NSMutableDictionary *waiting, NSMutableSet *tracked) {
+    [tracked removeObject:wid];
+    if (!key) return; // nil is unknown, an empty string confirms marker removal.
+    for (NSString *old in [seen allKeysForObject:wid]) {
+        if ([old isEqual:key]) continue;
+        [seen removeObjectForKey:old];
+        [waiting removeObjectForKey:old];
+    }
+}
+static BOOL finishObservation(NSNumber *wid, NSString *expected, NSString *actual, BOOL valid,
+                              NSMutableDictionary *seen, NSMutableDictionary *waiting, NSMutableSet *tracked) {
+    observeListed(wid,actual,seen,waiting,tracked);
+    if (!valid || ![expected isEqual:actual] || ![seen[expected] isEqual:wid]) return NO;
+    [tracked addObject:wid];
+    return YES;
+}
+// If a listed window cannot be identified, require a fresh positive AX
+// observation before trusting any previous eligibility, even on later scans.
+static void invalidateIncompleteScan(NSMutableSet *tracked, BOOL complete) {
+    if (!complete) [tracked removeAllObjects];
+}
+static BOOL maySampleBackground(NSNumber *wid, NSSet *tracked, NSSet *listed, BOOL complete) {
+    return complete && [tracked containsObject:wid] && ![listed containsObject:wid];
+}
+
 // AX can omit windows on inactive Spaces. Only follow a window previously
 // identified by AX in this process, with the same owner and unchanged frame.
 static NSDictionary *backgroundRecord(pid_t pid,NSNumber *wid,NSDictionary *previous,NSArray *all) {

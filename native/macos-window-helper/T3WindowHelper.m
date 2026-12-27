@@ -11,6 +11,7 @@ static CFRunLoopSourceRef source;
 static BOOL held;
 static NSMutableDictionary *state,*seen,*waiting;
 static NSString *path;
+static NSMutableSet *tracked;
 
 // Require the installed Beta's path, bundle ID, and measured signing leaf. A
 // changed certificate disables the helper until the new release is checked.
@@ -89,7 +90,7 @@ static void detach(void) {
     if (source) { CFRunLoopRemoveSource(CFRunLoopGetMain(),source,kCFRunLoopCommonModes); CFRelease(source); source=NULL; }
     if (tap) { CFMachPortInvalidate(tap); CFRelease(tap); tap=NULL; }
     if (app) { CFRelease(app); app=NULL; }
-    held=NO; owner=nil; seen=nil; waiting=nil;
+    held=NO; owner=nil; seen=nil; waiting=nil; tracked=nil;
 }
 static void attach(NSRunningApplication *candidate) {
     if ([rejected isEqual:candidate]) return;
@@ -100,6 +101,7 @@ static void attach(NSRunningApplication *candidate) {
     if (!app) { detach(); return; }
     AXUIElementSetMessagingTimeout(app,0.04);
     seen=[NSMutableDictionary dictionary];
+    tracked=[NSMutableSet set];
     waiting=[NSMutableDictionary dictionary];
     // An active, PID-scoped tap. No global listener and no synthetic keystrokes.
     if (!disabledByUser && AXIsProcessTrusted()) {
@@ -159,12 +161,22 @@ static void scan(void) {
         CGEventTapEnable(tap,true);
     if (!moveSupported() || !windowNumber || !state || !app) return;
     NSArray *windows=ax(app,kAXWindowsAttribute);
-    if (![windows isKindOfClass:NSArray.class]) windows=@[];
+    if (![windows isKindOfClass:NSArray.class]) { [tracked removeAllObjects]; return; }
+    NSMutableSet *listed=[NSMutableSet set];
+    BOOL complete=YES;
     NSMutableDictionary *unique=[NSMutableDictionary dictionary];
     for (id obj in windows) {
-        NSString *key=identity((__bridge AXUIElementRef)obj);
+        AXUIElementRef w=(__bridge AXUIElementRef)obj;
+        NSString *key=identity(w);
+        NSNumber *wid=numberOf(w);
+        if (wid) {
+            [listed addObject:wid];
+            NSString *observed=key ?: observedMarker(ax(w,kAXTitleAttribute));
+            observeListed(wid,observed,seen,waiting,tracked);
+        } else complete=NO;
         if (key) unique[key]=unique[key]?NSNull.null:obj;
     }
+    invalidateIncompleteScan(tracked,complete);
     NSArray *all=desktops();
     // Check pending transfers even when AX no longer lists the background window.
     for (NSString *key in waiting.allKeys) {
@@ -179,7 +191,10 @@ static void scan(void) {
         if (unique[key]==NSNull.null) continue;
         AXUIElementRef w=(__bridge AXUIElementRef)unique[key];
         NSNumber *wid=numberOf(w);
-        if (!wid || !eligible(w)) continue;
+        if (!wid) continue;
+        [listed addObject:wid];
+        observeListed(wid,key,seen,waiting,tracked);
+        if (!eligible(w)) continue;
         NSDictionary *now=record(desktop(all,wid),frameOf(w));
         if (!now) continue;
         if (![seen[key] isEqual:wid]) {
@@ -192,15 +207,19 @@ static void scan(void) {
                 },^BOOL(CGRect r){ return place(w,r); });
                 waiting[key]=@(sent?4:-1);
                 if (!sent) fprintf(stderr,"Layout unavailable, preserved last saved layout\n");
-                continue;
             }
         }
-        if (!waiting[key] && [identity(w) isEqual:key]) next[key]=now;
+        NSString *finalKey=identity(w);
+        BOOL valid=finalKey && [wid isEqual:numberOf(w)] && eligible(w);
+        // A fallback title can invalidate stale mappings, never grant eligibility.
+        NSString *observed=finalKey ?: observedMarker(ax(w,kAXTitleAttribute));
+        if (finishObservation(wid,key,observed,valid,seen,waiting,tracked) && !waiting[key])
+            next[key]=now;
     }
     if (owner.terminated || !AXIsProcessTrusted()) return;
     for (NSString *key in seen.allKeys) {
         NSNumber *wid=seen[key];
-        if (waiting[key] || unique[key]==NSNull.null || !state[key] ||
+        if (!maySampleBackground(wid,tracked,listed,complete) || waiting[key] || unique[key] || !state[key] ||
             ![next[key] isEqual:state[key]] || [seen allKeysForObject:wid].count!=1) continue;
         NSDictionary *row=backgroundRecord(owner.processIdentifier,wid,state[key],all);
         if (row) next[key]=row;
