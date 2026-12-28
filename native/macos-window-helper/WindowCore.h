@@ -86,6 +86,17 @@ static BOOL closeFrame(CGRect a,CGRect b) {
     return fabs(a.origin.x-b.origin.x)<=2 && fabs(a.origin.y-b.origin.y)<=2 &&
         fabs(a.size.width-b.size.width)<=2 && fabs(a.size.height-b.size.height)<=2;
 }
+// Electron may enforce a larger minimum width after a display change.
+// Only accept that adjustment at the requested origin on the same screen.
+static BOOL placedFrame(CGRect actual,CGRect requested) {
+    if (!sensible(actual) || !sensible(requested)) return NO;
+    if (closeFrame(actual,requested)) return YES;
+    NSScreen *screen=screenFor(requested);
+    if (!screen || screenFor(actual)!=screen || actual.size.width<requested.size.width ||
+        actual.size.width>requested.size.width+128) return NO;
+    requested.size.width=actual.size.width;
+    return closeFrame(actual,requested);
+}
 static NSDictionary *record(NSDictionary *desk, CGRect r) {
     NSScreen *screen=screenFor(r);
     NSString *uuid=screenID(screen);

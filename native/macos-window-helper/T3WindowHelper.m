@@ -144,7 +144,7 @@ static BOOL place(AXUIElementRef w,CGRect r) {
     if (!assign(w,kAXPositionAttribute,kAXValueCGPointType,&r.origin) ||
         !assign(w,kAXSizeAttribute,kAXValueCGSizeType,&r.size)) return NO;
     if (!closeFrame(frameOf(w),r)) assign(w,kAXPositionAttribute,kAXValueCGPointType,&r.origin);
-    return closeFrame(frameOf(w),r);
+    return placedFrame(frameOf(w),r);
 }
 static void scan(void) {
     if (!AXIsProcessTrusted()) { if (owner) detach(); return; }

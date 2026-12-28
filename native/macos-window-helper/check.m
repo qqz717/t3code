@@ -54,6 +54,21 @@ static void closeFixture(void) {
     stable();
 }
 static void checks(void) {
+    NSDictionary *base=@{@"type":@0,@"id64":@1,@"uuid":@""};
+    NSArray *rows=ordinaryDesktops(@[@{@"Display Identifier":@"Main",@"Current Space":base,
+        @"Spaces":@[base,@{@"type":@0,@"id64":@2,@"uuid":@""},
+                    @{@"type":@0,@"id64":@1},@{@"type":@4,@"id64":@1,@"uuid":@""},
+                    @{@"type":@0,@"id64":@1,@"uuid":@"invalid"}]},
+        @{@"Display Identifier":@"external",@"Current Space":base,@"Spaces":@[base]}]);
+    CHECK(rows.count==1 && [rows.firstObject[@"space"] isEqual:@"default:Main"]);
+    CHECK([lookup(rows,@"active",@YES)[@"number"] isEqual:@1]);
+    CHECK(!lookup([rows arrayByAddingObjectsFromArray:rows],@"space",@"default:Main"));
+    CGRect request=CGRectMake(115,126,532,365);
+    CHECK(placedFrame(CGRectMake(115,125,625,366),request));
+    CHECK(!placedFrame(CGRectMake(115,125,700,366),request));
+    CHECK(!placedFrame(CGRectMake(125,125,625,366),request));
+    CHECK(!placedFrame(CGRectMake(115,125,625,380),request));
+    CHECK(!placedFrame(CGRectNull,request));
     NSString *broken=[@"tmp" stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     CHECK([@"bad" writeToFile:broken atomically:YES encoding:NSUTF8StringEncoding error:nil]);
     CHECK(!readState(broken));
