@@ -86,7 +86,175 @@ static CGEventRef intercept(CGEventTapProxy proxy,CGEventType type,CGEventRef ev
     }
     return event;
 }
+// A separate Dock PID tap sees secondary clicks only. On an uncertain hit
+// leave both events to macOS. Never use the localized icon title as identity.
+static NSRunningApplication *dockProcess;
+static CFMachPortRef dockTap;
+static CFRunLoopSourceRef dockSource;
+static id pendingIcon;
+static BOOL dockDisabled,showing,bypassNext;
+static AXUIElementRef element(id item) { return (__bridge AXUIElementRef)item; }
+static BOOL isT3Icon(id item) {
+    if (!item || !dockProcess || dockProcess.terminated || !owner || owner.terminated || !AXIsProcessTrusted()) return NO;
+    AXUIElementRef icon=element(item);
+    pid_t pid=0;
+    if (AXUIElementGetPid(icon,&pid)!=kAXErrorSuccess || pid!=dockProcess.processIdentifier ||
+        ![ax(icon,kAXRoleAttribute) isEqual:@"AXDockItem"] ||
+        ![ax(icon,kAXSubroleAttribute) isEqual:@"AXApplicationDockItem"]) return NO;
+    NSURL *url=ax(icon,kAXURLAttribute);
+    return [url isKindOfClass:NSURL.class] && url.isFileURL && [url.path isEqual:owner.bundleURL.path];
+}
+static id iconAt(CGPoint point) {
+    if (!dockProcess || dockProcess.terminated) return nil;
+    AXUIElementRef d=AXUIElementCreateApplication(dockProcess.processIdentifier),hit=NULL;
+    if (!d) return nil;
+    AXUIElementSetMessagingTimeout(d,0.025);
+    AXError err=AXUIElementCopyElementAtPosition(d,point.x,point.y,&hit);
+    CFRelease(d);
+    id item=CFBridgingRelease(hit);
+    if (err!=kAXErrorSuccess || !item) return nil;
+    AXUIElementSetMessagingTimeout(element(item),0.025);
+    return isT3Icon(item)?item:nil;
+}
+static NSString *screenAt(CGPoint point) {
+    for (NSScreen *s in NSScreen.screens)
+        if (CGRectContainsPoint(globalRect(s.frame),point)) return screenID(s);
+    return nil;
+}
+static void originalMenu(id icon) {
+    if (!isT3Icon(icon)) return;
+    AXUIElementSetMessagingTimeout(element(icon),0.5);
+    AXError result=AXUIElementPerformAction(element(icon),kAXShowMenuAction);
+    if (result==kAXErrorSuccess) return;
+    // A timeout can mean the menu is already open. Never repeat the action.
+    fprintf(stderr,"Dock AXShowMenu returned %d, yielding to native clicks\n",(int)result);
+    if (result==kAXErrorCannotComplete) bypassNext=YES;
+    else dockDisabled=YES;
+}
+@interface T3DockMenu : NSObject
+@end
+@implementation T3DockMenu
+- (void)nativeMenu:(NSMenuItem *)item {
+    id icon=item.representedObject;
+    dispatch_async(dispatch_get_main_queue(),^{ originalMenu(icon); });
+}
+- (void)selectWindow:(NSMenuItem *)item {
+    NSDictionary *row=item.representedObject;
+    if (!AXIsProcessTrusted() || ![owner isEqual:row[@"owner"]] || owner.terminated) return;
+    AXUIElementRef w=element(row[@"window"]);
+    NSArray *all=desktops();
+    NSDictionary *current=menuSpace(all,row[@"screen"]);
+    if (!current || ![current isEqual:row[@"space"]] || ![identity(w) isEqual:row[@"key"]] ||
+        ![numberOf(w) isEqual:row[@"number"]] || ![desktop(all,row[@"number"]) isEqual:current]) return;
+    if ([ax(w,kAXMinimizedAttribute) isEqual:@YES])
+        AXUIElementSetAttributeValue(w,kAXMinimizedAttribute,kCFBooleanFalse);
+    if (AXUIElementPerformAction(w,kAXRaiseAction)==kAXErrorSuccess)
+        [owner activateWithOptions:0];
+}
+@end
+static NSMenu *menuForWindows(id icon,CGPoint point,T3DockMenu *target,NSArray *windows) {
+    if (!app || !isT3Icon(icon)) return nil;
+    NSArray *all=desktops();
+    NSString *screen=screenAt(point);
+    NSDictionary *current=menuSpace(all,screen);
+    if (!screen || !current || ![windows isKindOfClass:NSArray.class]) return nil;
+    NSMenu *menu=[[NSMenu alloc] initWithTitle:@""];
+    menu.autoenablesItems=NO;
+    id focused=ax(app,kAXFocusedWindowAttribute);
+    NSMutableSet *numbers=[NSMutableSet set];
+    for (id obj in windows) {
+        AXUIElementRef w=element(obj);
+        NSString *key=identity(w);
+        NSNumber *n=numberOf(w);
+        if (!key || !n || [numbers containsObject:n]) continue;
+        NSString *title=menuTitle(ax(w,kAXTitleAttribute),key,current,desktop(all,n));
+        if (!title) continue;
+        [numbers addObject:n];
+        NSMenuItem *entry=[menu addItemWithTitle:title action:@selector(selectWindow:) keyEquivalent:@""];
+        entry.target=target;
+        entry.representedObject=@{@"owner":owner,@"window":obj,@"number":n,@"key":key,
+            @"space":current,@"screen":screen};
+        if ([focused isEqual:obj]) entry.state=NSControlStateValueOn;
+    }
+    BOOL zh=[NSLocale.preferredLanguages.firstObject hasPrefix:@"zh"];
+    if (!menu.numberOfItems)
+        [menu addItemWithTitle:zh?@"当前桌面没有可识别的窗口":@"No identified windows on this desktop"
+            action:NULL keyEquivalent:@""].enabled=NO;
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *native=[menu addItemWithTitle:zh?@"系统菜单（全部窗口、新建窗口…）":@"System Menu (All Windows, New Window…)"
+        action:@selector(nativeMenu:) keyEquivalent:@""];
+    native.target=target;
+    native.representedObject=icon;
+    return menu;
+}
+static NSMenu *buildDockMenu(id icon,CGPoint point,T3DockMenu *target) {
+    if (!app || !isT3Icon(icon)) return nil;
+    return menuForWindows(icon,point,target,ax(app,kAXWindowsAttribute));
+}
+static void showDockMenu(id icon,CGPoint point) {
+    if (showing || !isT3Icon(icon)) return;
+    T3DockMenu * __attribute__((objc_precise_lifetime)) target=[T3DockMenu new];
+    NSMenu *menu=buildDockMenu(icon,point,target);
+    if (!menu) { originalMenu(icon); return; }
+    showing=YES;
+    NSPoint position=NSMakePoint(point.x,NSMaxY(NSScreen.screens.firstObject.frame)-point.y);
+    [menu popUpMenuPositioningItem:nil atLocation:position inView:nil];
+    showing=NO;
+}
+static CGEventRef dockEvent(CGEventTapProxy proxy,CGEventType type,CGEventRef event,void *context) {
+    (void)proxy; (void)context;
+    @autoreleasepool {
+        if (type==kCGEventTapDisabledByTimeout || type==kCGEventTapDisabledByUserInput) {
+            pendingIcon=nil;
+            if (type==kCGEventTapDisabledByUserInput) dockDisabled=YES;
+            return event;
+        }
+        if (type==kCGEventRightMouseDown) {
+            pendingIcon=nil;
+            if (!dockDisabled && !showing && plainSecondary(type,CGEventGetFlags(event)) && AXIsProcessTrusted())
+                pendingIcon=iconAt(CGEventGetLocation(event));
+            if (pendingIcon && bypassNext) { bypassNext=NO; pendingIcon=nil; }
+            return pendingIcon?NULL:event;
+        }
+        if (type==kCGEventRightMouseUp && pendingIcon) {
+            id icon=pendingIcon;
+            pendingIcon=nil;
+            CGPoint point=CGEventGetLocation(event);
+            if ([icon isEqual:iconAt(point)])
+                dispatch_async(dispatch_get_main_queue(),^{ showDockMenu(icon,point); });
+            return NULL;
+        }
+        return event;
+    }
+}
+static void stopDock(void) {
+    if (dockSource) { CFRunLoopRemoveSource(CFRunLoopGetMain(),dockSource,kCFRunLoopCommonModes); CFRelease(dockSource); dockSource=NULL; }
+    if (dockTap) { CFMachPortInvalidate(dockTap); CFRelease(dockTap); dockTap=NULL; }
+    pendingIcon=nil; dockProcess=nil;
+}
+static void maintainDock(void) {
+    if (dockDisabled || !owner || owner.terminated || !AXIsProcessTrusted() || !windowNumber || !moveSupported()) {
+        stopDock(); return;
+    }
+    if (dockProcess && !dockProcess.terminated && dockSource && CFMachPortIsValid(dockTap)) {
+        if (!CGEventTapIsEnabled(dockTap)) CGEventTapEnable(dockTap,true);
+        return;
+    }
+    stopDock();
+    NSArray *matches=[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"];
+    if (matches.count!=1) return;
+    NSRunningApplication *d=matches.firstObject;
+    if (![d.executableURL.path isEqual:@"/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"]) return;
+    dockProcess=d;
+    dockTap=CGEventTapCreateForPid(d.processIdentifier,kCGHeadInsertEventTap,kCGEventTapOptionDefault,
+        CGEventMaskBit(kCGEventRightMouseDown)|CGEventMaskBit(kCGEventRightMouseUp),dockEvent,NULL);
+    if (dockTap) dockSource=CFMachPortCreateRunLoopSource(NULL,dockTap,0);
+    if (dockSource) CFRunLoopAddSource(CFRunLoopGetMain(),dockSource,kCFRunLoopCommonModes);
+    else stopDock();
+}
+
 static void detach(void) {
+    stopDock();
     if (source) { CFRunLoopRemoveSource(CFRunLoopGetMain(),source,kCFRunLoopCommonModes); CFRelease(source); source=NULL; }
     if (tap) { CFMachPortInvalidate(tap); CFRelease(tap); tap=NULL; }
     if (app) { CFRelease(app); app=NULL; }
@@ -157,6 +325,7 @@ static void scan(void) {
         if (candidate) attach(candidate);
     }
     if (!owner) return;
+    maintainDock();
     if (source && !disabledByUser && !CGEventTapIsEnabled(tap) && AXIsProcessTrusted())
         CGEventTapEnable(tap,true);
     if (!moveSupported() || !windowNumber || !state || !app) return;

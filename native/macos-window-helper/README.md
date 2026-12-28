@@ -12,6 +12,14 @@ Turn the switch off to remove the suffixes from open windows. To stop the helper
 
 This independent, optional helper works with a T3 desktop renderer that already implements a window-local reload action. It leaves the installed desktop application unchanged. This is a local-build source distribution. Use a signing identity that you control. No signing material, prebuilt binaries, runtime state or personal filesystem paths belong in the source archive.
 
+## Dock menu on macOS
+
+With the helper running, right-click the T3 Code (Beta) Dock icon to see marked windows on the clicked display’s current desktop. Choose a window to raise it. The list is rebuilt at each click from WindowServer membership and Accessibility titles. The helper removes the final window ID from these labels in memory. The system menu still shows the original titles.
+
+Hold Option while right-clicking to bypass the helper. The **System Menu** entry also opens the original Dock menu for New Window, other desktops, Options and Quit. Control-click and long press keep their macOS behavior. The helper does not edit the system menu or change T3’s sidebar.
+
+This uses a second event tap scoped to the system Dock process for secondary button down and up. Only a hit on the application item with the running T3 bundle URL is intercepted. If Accessibility omits a window or its Space is ambiguous, the custom list omits that window. With no matching windows it displays an empty row and the system menu entry. Unsupported systems keep the original right-click behavior.
+
 ## Integration
 
 The renderer must reopen its own windows. Set the native title's final suffix to ` [T3W:main]` or ` [T3W:<uuid>]` after registering the Meta+Option+Shift+KeyR handler and initializing layout. Escape marker-like text in remote titles before adding the suffix. Persist a random UUIDv4 per secondary window, independent of the thread or session. Remove the suffix when unloading the handler. Do not mark guest pages, OAuth dialogs or web previews.

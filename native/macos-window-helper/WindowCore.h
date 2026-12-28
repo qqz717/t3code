@@ -224,3 +224,25 @@ static NSDictionary *backgroundRecord(pid_t pid,NSNumber *wid,NSDictionary *prev
     if (![now[@"screen"] isEqual:previous[@"screen"]] || !atTarget(wid,desk)) return nil;
     return now;
 }
+
+// Dock menus are rebuilt from live membership. Never use a saved Space or
+// the order of the Dock's native window list to infer current ownership.
+static NSDictionary *menuSpace(NSArray *all,NSString *screen) {
+    NSDictionary *only=lookup(all,@"active",@YES);
+    if (only && [only[@"display"] isEqual:@"Main"]) return only;
+    if (!screen.length) return nil;
+    NSMutableArray *matches=[NSMutableArray array];
+    for (NSDictionary *d in all)
+        if ([d[@"active"] boolValue] && [d[@"display"] caseInsensitiveCompare:screen]==NSOrderedSame)
+            [matches addObject:d];
+    return matches.count==1 ? matches.firstObject : nil;
+}
+static NSString *menuTitle(NSString *title,NSString *key,NSDictionary *current,NSDictionary *desk) {
+    if (!current || ![desk isEqual:current] || ![marker(title) isEqual:key]) return nil;
+    NSString *name=[title substringToIndex:[title rangeOfString:@" [T3W:" options:NSBackwardsSearch].location];
+    return name.length ? name : @"T3 Code";
+}
+static BOOL plainSecondary(CGEventType type,CGEventFlags flags) {
+    return type==kCGEventRightMouseDown && !(flags & (kCGEventFlagMaskAlternate|kCGEventFlagMaskCommand|
+        kCGEventFlagMaskControl|kCGEventFlagMaskShift|kCGEventFlagMaskSecondaryFn));
+}
